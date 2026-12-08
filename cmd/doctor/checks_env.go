@@ -9,13 +9,30 @@ import (
 	"strings"
 
 	"github.com/jpvelasco/ludus/internal/config"
+	"github.com/jpvelasco/ludus/internal/dockerbuild"
 	"github.com/jpvelasco/ludus/internal/toolchain"
 )
+
+// skipContainerBackend marks d as skipped when the engine is built inside a
+// container image, where the host holds neither the toolchain nor the engine
+// binaries. It reports whether it did, matching `ludus init` and `ludus status`.
+func skipContainerBackend(d *diagnostic, cfg *config.Config, what string) bool {
+	if !dockerbuild.IsContainerBackend(cfg.Engine.Backend) {
+		return false
+	}
+	d.status = "ok"
+	d.message = fmt.Sprintf("skipped — %s lives in the engine image for %s builds; see 'ludus status'", what, cfg.Engine.Backend)
+	return true
+}
 
 // checkToolchainConsistency verifies the toolchain version in the environment
 // matches what the engine expects.
 func checkToolchainConsistency(cfg *config.Config) diagnostic {
 	d := diagnostic{name: "Toolchain Consistency"}
+
+	if skipContainerBackend(&d, cfg, "the Linux toolchain") {
+		return d
+	}
 
 	if cfg.Engine.SourcePath == "" {
 		d.status = "ok"

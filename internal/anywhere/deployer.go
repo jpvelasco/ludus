@@ -178,11 +178,7 @@ func (d *Deployer) CreateFleet(ctx context.Context, locationName string) (fleetI
 // RegisterCompute registers the local machine as a compute in the Anywhere fleet.
 // Returns the compute name and WebSocket endpoint URL.
 func (d *Deployer) RegisterCompute(ctx context.Context, fleetID, locationName, ipAddress string) (computeName, wsEndpoint string, err error) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		hostname = "ludus-dev"
-	}
-	computeName = fmt.Sprintf("ludus-%s", hostname)
+	computeName = hostComputeName()
 
 	out, err := d.glClient.RegisterCompute(ctx, &gamelift.RegisterComputeInput{
 		FleetId:     aws.String(fleetID),
@@ -521,4 +517,13 @@ func resolveDestroyConfigDir(recorded string) string {
 	}
 	_, statErr := os.Stat(filepath.Join(legacy, wrapperConfigFileName))
 	return wrapperCleanupDir(recorded, legacy, statErr == nil)
+}
+
+// hostComputeName names this machine's compute: "ludus-" plus the hostname.
+func hostComputeName() string {
+	hostname, err := os.Hostname()
+	if err != nil {
+		hostname = "ludus-dev"
+	}
+	return "ludus-" + hostname
 }

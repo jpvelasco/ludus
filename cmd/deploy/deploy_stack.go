@@ -96,12 +96,13 @@ func runStack(cmd *cobra.Command, args []string) error {
 	}
 	printPricingHints(cfg.GameLift.InstanceType, cfg.Game.ResolvedArch())
 
-	if dryRun("Dry run — would deploy CloudFormation stack (no AWS calls made).") {
+	deployer := stack.NewStackDeployer(globals.BuildStackOptions(&cfg, env, imageURI, sn, fn), env.AWSConfig)
+	if globals.DryRun {
+		printStackPlan(deployer.Plan())
 		return nil
 	}
 
 	start := time.Now()
-	deployer := stack.NewStackDeployer(globals.BuildStackOptions(&cfg, env, imageURI, sn, fn), env.AWSConfig)
 
 	result, err := deployer.Deploy(cmd.Context())
 	if err != nil {
@@ -121,4 +122,22 @@ func runStack(cmd *cobra.Command, args []string) error {
 	}
 	printNextStep()
 	return nil
+}
+
+// printStackPlan renders the resolved stack deploy under --dry-run so the
+// stack name and template parameters can be reviewed before CloudFormation
+// creates or updates anything.
+func printStackPlan(plan stack.StackPlan) {
+	fmt.Println("Dry run — would deploy CloudFormation stack (no AWS calls made).")
+	fmt.Printf("  Stack:                %s\n", plan.StackName)
+	fmt.Printf("  Region:               %s\n", plan.Region)
+	fmt.Printf("  Fleet:                %s\n", plan.FleetName)
+	fmt.Printf("  Container group:      %s\n", plan.ContainerGroupName)
+	fmt.Printf("  Image:                %s\n", plan.ImageURI)
+	fmt.Printf("  Instance type:        %s\n", plan.InstanceType)
+	fmt.Printf("  Containers/instance:  %d\n", plan.ContainersPerInstance)
+	for _, p := range plan.Parameters {
+		fmt.Printf("  Parameter:            %s=%s\n", p.Key, p.Value)
+	}
+	fmt.Printf("  Tags:                 %v\n", plan.Tags)
 }

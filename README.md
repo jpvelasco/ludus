@@ -293,7 +293,7 @@ See [`internal/config/config.go`](internal/config/config.go) for the full list o
 
 # Build logs (build output is persisted to .ludus/logs/ by default)
 ./ludus logs list                # list recent build runs
-./ludus logs path                # print the latest run's log path
+./ludus logs path                # print the build-logs directory
 ./ludus logs tail                # tail the latest run's log
 
 # Quick config changes
@@ -642,7 +642,7 @@ Logs are written to `.ludus/logs/` by default. Excellent for debugging complex b
 
 ```bash
 ./ludus logs list                # list recent runs, newest first
-./ludus logs path                # absolute path to the latest run's log
+./ludus logs path                # absolute path to the build-logs directory
 ./ludus logs tail                # tail the latest run's log
 ./ludus run --no-logs            # disable logging for this run
 ```
@@ -843,7 +843,7 @@ Ludus supports five deployment targets with two build backends. Not every combin
 | CloudFormation Stack | `deploy stack` | Yes | Yes | Production with atomic rollback |
 | GameLift Managed EC2 | `deploy ec2` | No | Yes | Production without Docker |
 | GameLift Anywhere | `deploy anywhere` | No | No (local only) | Local development/testing |
-| Binary export | `deploy binary` | No | Yes | Custom deployment pipelines |
+| Binary export | `deploy --target binary` | No | Yes | Custom deployment pipelines |
 
 ### How builds reach each target
 
@@ -855,7 +855,7 @@ game build --arch amd64|arm64
     |
     +--> S3 upload (zip) -------------> deploy ec2
     |
-    +--> File copy -------------------> deploy binary
+    +--> File copy -------------------> deploy --target binary
                                         deploy anywhere
 ```
 

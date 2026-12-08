@@ -8,7 +8,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
-	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/gamelift"
 
 	"github.com/jpvelasco/ludus/internal/deploy"
@@ -112,11 +111,7 @@ func (d *StackDeployer) Deploy(ctx context.Context) (*StackResult, error) {
 
 	stackTags := tags.ToCFNTags(d.stackResourceTags())
 
-	params := []cftypes.Parameter{
-		{ParameterKey: aws.String("ImageURI"), ParameterValue: aws.String(d.opts.ImageURI)},
-		{ParameterKey: aws.String("ServerPort"), ParameterValue: aws.String(fmt.Sprintf("%d", d.opts.ServerPort))},
-		{ParameterKey: aws.String("InstanceType"), ParameterValue: aws.String(d.opts.InstanceType)},
-	}
+	params := d.templateParameters()
 
 	existing, err := d.describeStack(ctx)
 	switch {

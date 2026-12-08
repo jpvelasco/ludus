@@ -129,3 +129,33 @@ func TestNestedHintsNotRepeated(t *testing.T) {
 		t.Errorf("outer context missing: %s", got)
 	}
 }
+
+func TestAccessDeniedHints(t *testing.T) {
+	const generic = "insufficient IAM permissions"
+	const denied = "AccessDeniedException: User: arn:aws:sts::123456789012:assumed-role/dev is not authorized to perform: gamelift:CreateFleet on resource: *"
+	tests := []struct {
+		name        string
+		err         error
+		wantGeneric int
+	}{
+		{"bare AccessDeniedException gets one generic hint", errors.New("AccessDeniedException: forbidden"), 1},
+		{"bare AccessDenied gets one generic hint", errors.New("AccessDenied: forbidden"), 1},
+		{"named action drops the generic hint", errors.New(denied), 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, got := range map[string]error{"aws": AWSError(tt.err, "op"), "deploy": DeployError(tt.err, "gamelift")} {
+				msg := got.Error()
+				if n := strings.Count(msg, generic); n != tt.wantGeneric {
+					t.Errorf("%s: generic hint appears %d times, want %d:\n%s", name, n, tt.wantGeneric, msg)
+				}
+				if !strings.Contains(msg, tt.err.Error()) {
+					t.Errorf("%s: original error text was lost:\n%s", name, msg)
+				}
+			}
+		})
+	}
+	if got := AWSError(errors.New(denied), "op").Error(); strings.Contains(got, "Suggestions:") {
+		t.Errorf("no suggestions expected when the denied action is named:\n%s", got)
+	}
+}

@@ -119,8 +119,8 @@ func RenderDestroyPlan(plan *DestroyPlan) string {
 
 func renderDestroyItems(out *strings.Builder, items []DestroyItem) {
 	for _, item := range items {
-		fmt.Fprintf(out, "  %s %s %+q [%s; %s]\n",
-			item.Action, strings.ReplaceAll(item.Kind, "-", " "), item.Identifier, item.Decision, item.Source)
+		fmt.Fprintf(out, "  %s %s %s [%s; %s]\n",
+			item.Action, strings.ReplaceAll(item.Kind, "-", " "), renderIdentifier(item.Identifier), item.Decision, item.Source)
 		if item.Selector != "" {
 			fmt.Fprintf(out, "    Discover: %+q\n", item.Selector)
 		}
@@ -131,4 +131,13 @@ func renderDestroyItems(out *strings.Builder, items []DestroyItem) {
 			fmt.Fprintf(out, "    Reason: %+q\n", item.Reason)
 		}
 	}
+}
+
+// renderIdentifier quotes a known identifier and names an absent one, so an
+// unrecorded resource never previews as an empty string.
+func renderIdentifier(identifier string) string {
+	if identifier == "" {
+		return "(not recorded; found at run time)"
+	}
+	return fmt.Sprintf("%+q", identifier)
 }

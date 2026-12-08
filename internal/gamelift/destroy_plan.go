@@ -29,7 +29,7 @@ func PlanDestroy(opts DeployOptions, st *state.State) (deploy.DestroyTargetPlan,
 		fleet.Decision, fleet.Source = deploy.DecisionUnresolved, deploy.SourceDiscovery
 		fleet.Selector = fmt.Sprintf("container group %q; %s=%q, with legacy tag and unique-fleet fallback",
 			opts.ContainerGroupName, config.ResolvedOwnershipTagKey(opts.OwnershipTagKey), opts.FleetName)
-		fleet.Reason = "No fleet ID recorded for a gamelift deployment; live discovery must select a unique candidate."
+		fleet.Reason = unrecordedFleetReason(st)
 	}
 	group := deploy.DestroyItem{
 		Kind: "container-group", Identifier: opts.ContainerGroupName, Source: deploy.SourceConfig,
@@ -38,4 +38,15 @@ func PlanDestroy(opts DeployOptions, st *state.State) (deploy.DestroyTargetPlan,
 		Reason:     "Current configured name; state cannot reconstruct a previous group name.",
 	}
 	return deploy.DestroyTargetPlan{Target: "gamelift", Items: []deploy.DestroyItem{fleet, group, role}}, nil
+}
+
+// unrecordedFleetReason says why no fleet ID is planned, naming a fleet that
+// state records for a different target so the preview is not a bare blank.
+func unrecordedFleetReason(st *state.State) string {
+	reason := "No fleet ID recorded for a gamelift deployment; live discovery must select a unique candidate."
+	if st.Fleet != nil && st.Fleet.FleetID != "" && st.Deploy != nil {
+		reason += fmt.Sprintf(" State records fleet %s for the %q target, so it is not assumed to be this container fleet.",
+			st.Fleet.FleetID, st.Deploy.TargetName)
+	}
+	return reason
 }
