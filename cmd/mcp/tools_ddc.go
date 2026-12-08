@@ -184,7 +184,7 @@ func persistDDCConfig(input ddcConfigureInput, validated string) (bool, error) {
 // cfgFile, preserving every other field, and saves it. The in-memory config
 // is only mutated by the caller once this succeeds.
 func writeDDCConfigKeys(cfgFile string, input ddcConfigureInput, validated string) error {
-	doc, _, err := globals.NewConfigDocument(cfgFile)
+	doc, _, err := config.LoadDocument(cfgFile)
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func writeDDCConfigKeys(cfgFile string, input ddcConfigureInput, validated strin
 	if input.LocalPath != "" {
 		doc.Set("ddc.localPath", input.LocalPath)
 	}
-	return globals.SaveConfigDocument(doc, cfgFile)
+	return doc.Save(cfgFile)
 }
 
 func applyDDCConfig(input ddcConfigureInput, validated string) {

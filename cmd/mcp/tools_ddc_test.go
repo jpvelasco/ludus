@@ -535,7 +535,7 @@ func assertPersistedDDCFile(t *testing.T, path, wantMode, wantPath string) {
 	content := string(data)
 	for _, want := range []string{
 		"mode: " + wantMode,
-		"localpath: " + wantPath,
+		"localPath: " + wantPath,
 		"region: eu-west-1",
 	} {
 		if !strings.Contains(content, want) {
