@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -26,26 +27,49 @@ var iamPropagationWait = 10 * time.Second
 // S3 build-access policy repaired idempotently (see the gamelift twin for
 // rationale).
 func (d *Deployer) ensureIAMRole(ctx context.Context) (string, error) {
-	role, reason, err := awsutil.InspectOwnedRole(ctx, d.iamClient, iamRoleName, d.resourceTags(), "ec2", "")
+	roleName := d.opts.resolvedRoleName()
+	role, reason, err := awsutil.InspectOwnedRole(ctx, d.iamClient, roleName, d.resourceTags(), "ec2", "")
 	if err != nil {
 		return "", err
 	}
 	if reason != "" {
-		return "", fmt.Errorf("refusing to reuse IAM role %s: %s", iamRoleName, reason)
+		return "", fmt.Errorf("refusing to reuse IAM role %s: %s; choose a unique ec2fleet.iam.roleName", roleName, reason)
 	}
 	if role != nil {
+		for _, w := range awsutil.RoleOverrideWarnings(roleName, role, d.opts.IAMPath, d.opts.IAMPermissionsBoundary, "ec2fleet.iam") {
+			fmt.Fprintln(d.output(), w)
+		}
 		if err := d.ensureRolePolicyAttached(ctx); err != nil {
-			return "", fmt.Errorf("verifying policy attachment on existing %s: %w", iamRoleName, err)
+			return "", fmt.Errorf("verifying policy attachment on existing %s: %w", roleName, err)
 		}
 		if err := d.ensureS3BuildAccessPolicy(ctx); err != nil {
-			return "", fmt.Errorf("verifying S3 build access policy on existing %s: %w", iamRoleName, err)
+			return "", fmt.Errorf("verifying S3 build access policy on existing %s: %w", roleName, err)
 		}
 		return aws.ToString(role.Arn), nil
 	}
 	return d.createIAMRole(ctx)
 }
 
+// createRoleInput builds the CreateRole request: the fixed defaults, plus the
+// configured path and permissions boundary when set (#863).
+func (d *Deployer) createRoleInput(roleName, assumeRolePolicy string) *iam.CreateRoleInput {
+	in := &iam.CreateRoleInput{
+		RoleName:                 aws.String(roleName),
+		AssumeRolePolicyDocument: aws.String(assumeRolePolicy),
+		Description:              aws.String("IAM role for Ludus GameLift EC2 fleet"),
+		Tags:                     tags.ToIAMTags(d.resourceTags()),
+	}
+	if d.opts.IAMPath != "" {
+		in.Path = aws.String(d.opts.IAMPath)
+	}
+	if d.opts.IAMPermissionsBoundary != "" {
+		in.PermissionsBoundary = aws.String(d.opts.IAMPermissionsBoundary)
+	}
+	return in
+}
+
 func (d *Deployer) createIAMRole(ctx context.Context) (string, error) {
+	roleName := d.opts.resolvedRoleName()
 	assumeRolePolicy := `{
   "Version": "2012-10-17",
   "Statement": [{
@@ -55,12 +79,8 @@ func (d *Deployer) createIAMRole(ctx context.Context) (string, error) {
   }]
 }`
 
-	createOut, err := d.iamClient.CreateRole(ctx, &iam.CreateRoleInput{
-		RoleName:                 aws.String(iamRoleName),
-		AssumeRolePolicyDocument: aws.String(assumeRolePolicy),
-		Description:              aws.String("IAM role for Ludus GameLift EC2 fleet"),
-		Tags:                     tags.ToIAMTags(d.resourceTags()),
-	})
+	createIn := d.createRoleInput(roleName, assumeRolePolicy)
+	createOut, err := d.iamClient.CreateRole(ctx, createIn)
 	if err != nil {
 		return "", fmt.Errorf("creating IAM role: %w", err)
 	}
@@ -69,7 +89,7 @@ func (d *Deployer) createIAMRole(ctx context.Context) (string, error) {
 	}
 
 	_, err = d.iamClient.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{
-		RoleName:  aws.String(iamRoleName),
+		RoleName:  aws.String(d.opts.resolvedRoleName()),
 		PolicyArn: aws.String(iamPolicyARN),
 	})
 	if err != nil {
@@ -90,14 +110,14 @@ func (d *Deployer) createIAMRole(ctx context.Context) (string, error) {
 
 // s3BuildAccessPolicy returns the inline policy document granting GameLift
 // read access to the deployment's build archive. A custom bucket gets a
-// least-privilege resource for exactly that bucket; the empty (auto-created)
-// case keeps the ludus-builds-* wildcard, which covers every account-derived
-// bucket name.
-func s3BuildAccessPolicy(bucket string) string {
-	resource := "arn:aws:s3:::ludus-builds-*/*"
-	if bucket != "" {
-		resource = fmt.Sprintf("arn:aws:s3:::%s/*", bucket)
+// least-privilege resource for exactly that bucket, and a configured prefix
+// narrows it to that key prefix; the empty (auto-created) case keeps the
+// ludus-builds-* wildcard, which covers every account-derived bucket name.
+func s3BuildAccessPolicy(bucket, prefix string) string {
+	if bucket == "" {
+		bucket = "ludus-builds-*"
 	}
+	resource := fmt.Sprintf("arn:aws:s3:::%s/%s*", bucket, policyKeyPrefix(prefix))
 	return fmt.Sprintf(`{
   "Version": "2012-10-17",
   "Statement": [{
@@ -108,13 +128,22 @@ func s3BuildAccessPolicy(bucket string) string {
 }`, resource)
 }
 
+// policyKeyPrefix renders a configured key prefix as the "prefix/" resource
+// segment, or "" when none is set so the policy keeps covering the whole bucket.
+func policyKeyPrefix(prefix string) string {
+	if prefix = strings.Trim(prefix, "/"); prefix == "" {
+		return ""
+	}
+	return prefix + "/"
+}
+
 // ensureS3BuildAccessPolicy idempotently maintains the inline S3 policy that
 // lets GameLift download the build archive. Roles deployed before a custom
 // bucket was configured (or before the policy existed) are repaired in place.
 func (d *Deployer) ensureS3BuildAccessPolicy(ctx context.Context) error {
-	want := s3BuildAccessPolicy(d.opts.S3Bucket)
+	want := s3BuildAccessPolicy(d.opts.S3Bucket, d.opts.S3Prefix)
 	out, err := d.iamClient.GetRolePolicy(ctx, &iam.GetRolePolicyInput{
-		RoleName:   aws.String(iamRoleName),
+		RoleName:   aws.String(d.opts.resolvedRoleName()),
 		PolicyName: aws.String(s3BuildPolicyName),
 	})
 	if err == nil && !policyNeedsUpdate(aws.ToString(out.PolicyDocument), want) {
@@ -125,7 +154,7 @@ func (d *Deployer) ensureS3BuildAccessPolicy(ctx context.Context) error {
 	}
 
 	_, err = d.iamClient.PutRolePolicy(ctx, &iam.PutRolePolicyInput{
-		RoleName:       aws.String(iamRoleName),
+		RoleName:       aws.String(d.opts.resolvedRoleName()),
 		PolicyName:     aws.String(s3BuildPolicyName),
 		PolicyDocument: aws.String(want),
 	})
@@ -168,7 +197,7 @@ func normalizePolicyJSON(doc string) string {
 // only added at create time; ListAttachedRolePolicies covers the managed one.
 func (d *Deployer) ensureRolePolicyAttached(ctx context.Context) error {
 	out, err := d.iamClient.ListAttachedRolePolicies(ctx, &iam.ListAttachedRolePoliciesInput{
-		RoleName: aws.String(iamRoleName),
+		RoleName: aws.String(d.opts.resolvedRoleName()),
 	})
 	if err != nil {
 		return err
@@ -181,7 +210,7 @@ func (d *Deployer) ensureRolePolicyAttached(ctx context.Context) error {
 
 	fmt.Fprintf(d.output(), "  Policy %s missing on existing role, attaching...\n", iamPolicyARN)
 	_, err = d.iamClient.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{
-		RoleName:  aws.String(iamRoleName),
+		RoleName:  aws.String(d.opts.resolvedRoleName()),
 		PolicyArn: aws.String(iamPolicyARN),
 	})
 	return err
@@ -190,7 +219,7 @@ func (d *Deployer) ensureRolePolicyAttached(ctx context.Context) error {
 func (d *Deployer) deleteIAMRole(ctx context.Context) error {
 	fmt.Fprintln(d.output(), "Deleting IAM role...")
 
-	role, reason, err := awsutil.InspectOwnedRole(ctx, d.iamClient, iamRoleName, d.resourceTags(), "ec2", "")
+	role, reason, err := awsutil.InspectOwnedRole(ctx, d.iamClient, d.opts.resolvedRoleName(), d.resourceTags(), "ec2", "")
 	if err != nil {
 		return err
 	}
@@ -199,12 +228,12 @@ func (d *Deployer) deleteIAMRole(ctx context.Context) error {
 		return nil
 	}
 	if reason != "" {
-		fmt.Fprintf(d.output(), "Skipping IAM role %s: %s.\n", iamRoleName, reason)
+		fmt.Fprintf(d.output(), "Skipping IAM role %s: %s.\n", d.opts.resolvedRoleName(), reason)
 		return nil
 	}
 
 	_, err = d.iamClient.DetachRolePolicy(ctx, &iam.DetachRolePolicyInput{
-		RoleName:  aws.String(iamRoleName),
+		RoleName:  aws.String(d.opts.resolvedRoleName()),
 		PolicyArn: aws.String(iamPolicyARN),
 	})
 	if err != nil && !awsutil.IsNotFound(err) {
@@ -213,12 +242,12 @@ func (d *Deployer) deleteIAMRole(ctx context.Context) error {
 
 	// Remove S3 access inline policy
 	_, _ = d.iamClient.DeleteRolePolicy(ctx, &iam.DeleteRolePolicyInput{
-		RoleName:   aws.String(iamRoleName),
+		RoleName:   aws.String(d.opts.resolvedRoleName()),
 		PolicyName: aws.String(s3BuildPolicyName),
 	})
 
 	_, err = d.iamClient.DeleteRole(ctx, &iam.DeleteRoleInput{
-		RoleName: aws.String(iamRoleName),
+		RoleName: aws.String(d.opts.resolvedRoleName()),
 	})
 	if err != nil {
 		if awsutil.IsNotFound(err) {

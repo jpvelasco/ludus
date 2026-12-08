@@ -3,12 +3,14 @@ package deploy
 import (
 	"context"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jpvelasco/ludus/cmd/globals"
 	"github.com/jpvelasco/ludus/internal/config"
+	"github.com/jpvelasco/ludus/internal/ec2fleet"
 )
 
 func TestValidateEC2Prereqs(t *testing.T) {
@@ -80,5 +82,41 @@ func TestRunEC2_DryRunReturnsNil(t *testing.T) {
 	cmd.SetContext(context.Background())
 	if err := runEC2(cmd, nil); err != nil {
 		t.Fatalf("runEC2 dry-run returned error: %v", err)
+	}
+}
+
+// --dry-run must show every account-level name the deploy would use so a
+// shared-account operator can check them against their IAM policy (#863).
+func TestPrintEC2Plan(t *testing.T) {
+	tests := []struct {
+		name string
+		plan ec2fleet.Plan
+		want []string
+	}{
+		{
+			name: "overrides",
+			plan: ec2fleet.Plan{
+				IAMRoleName: "acme-ludus-ec2-fleet", IAMPath: "/acme/",
+				IAMPermissionsBoundary: "arn:aws:iam::123456789012:policy/acme-boundary",
+				S3Bucket:               "acme-builds", S3KeyPrefix: "team-a/ludus",
+			},
+			want: []string{"acme-ludus-ec2-fleet", "path /acme/", "boundary arn:aws:iam::123456789012:policy/acme-boundary", "s3://acme-builds/team-a/ludus/"},
+		},
+		{
+			name: "defaults",
+			plan: ec2fleet.Plan{IAMRoleName: "LudusGameLiftEC2FleetRole", IAMPath: "/", S3KeyPrefix: "ludus"},
+			want: []string{"LudusGameLiftEC2FleetRole", "path /", "no boundary", "ludus-builds-<account-id>", "ludus/"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := captureStdout(func() { printEC2Plan(tt.plan) })
+
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("plan output missing %q\ngot:\n%s", want, out)
+				}
+			}
+		})
 	}
 }

@@ -59,7 +59,7 @@ func planDestroyTarget(cfg *config.Config, st *state.State, name string) (deploy
 	case "gamelift":
 		return gamelift.PlanDestroy(BuildGameLiftOptions(cfg, cfg.AWS.Region, ""), st)
 	case "ec2":
-		return ec2fleet.PlanDestroy(buildEC2Options(cfg, cfg.AWS.Region), st)
+		return ec2fleet.PlanDestroy(BuildEC2Options(cfg, cfg.AWS.Region), st)
 	case "stack":
 		return stack.PlanDestroy(cfg.GameLift.FleetName, st), nil
 	case "anywhere":

@@ -28,7 +28,7 @@ func (d *Deployer) ZipAndUpload(ctx context.Context, serverBuildDir string) (buc
 		return "", "", err
 	}
 
-	key = fmt.Sprintf("ludus/%s/%s.zip", d.opts.FleetName, time.Now().UTC().Format("20060102-150405"))
+	key = d.opts.buildKey(time.Now())
 
 	arch := config.NormalizeArch(d.opts.Arch)
 	fmt.Fprintf(d.output(), "Ensuring game server wrapper binary (%s)...\n", arch)

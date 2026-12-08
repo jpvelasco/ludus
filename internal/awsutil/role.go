@@ -39,3 +39,32 @@ func InspectOwnedRole(ctx context.Context, client RoleGetter, name string, expec
 	_, reason := ownership.MatchIAM(out.Role.Tags)
 	return out.Role, reason, nil
 }
+
+// RoleOverrideWarnings reports how an existing role's path and permissions
+// boundary differ from the resolved overrides. Neither can be changed on a
+// live role, so reuse proceeds and the operator is told; configKey is the
+// config section ("gamelift.iam") the overrides came from.
+func RoleOverrideWarnings(roleName string, role *iamtypes.Role, wantPath, wantBoundary, configKey string) []string {
+	var warnings []string
+	if wantPath == "" {
+		wantPath = "/"
+	}
+	existingPath := aws.ToString(role.Path)
+	if existingPath == "" {
+		existingPath = "/"
+	}
+	if existingPath != wantPath {
+		warnings = append(warnings, fmt.Sprintf("WARNING: existing IAM role %s path %q differs from resolved %s.path %q.",
+			roleName, existingPath, configKey, wantPath))
+	}
+
+	var existingBoundary string
+	if role.PermissionsBoundary != nil {
+		existingBoundary = aws.ToString(role.PermissionsBoundary.PermissionsBoundaryArn)
+	}
+	if existingBoundary != wantBoundary {
+		warnings = append(warnings, fmt.Sprintf("WARNING: existing IAM role %s permissions boundary differs from resolved %s.permissionsBoundary.",
+			roleName, configKey))
+	}
+	return warnings
+}

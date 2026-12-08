@@ -82,26 +82,8 @@ func (d *Deployer) createIAMRole(ctx context.Context) (string, error) {
 }
 
 func (d *Deployer) warnIAMRoleOverrideMismatch(roleName string, role *iamtypes.Role) {
-	expectedPath := d.opts.IAMPath
-	if expectedPath == "" {
-		expectedPath = "/"
-	}
-	existingPath := aws.ToString(role.Path)
-	if existingPath == "" {
-		existingPath = "/"
-	}
-	if existingPath != expectedPath {
-		fmt.Fprintf(d.output(), "WARNING: existing IAM role %s path %q differs from resolved gamelift.iam.path %q.\n",
-			roleName, existingPath, expectedPath)
-	}
-
-	var existingBoundary string
-	if role.PermissionsBoundary != nil {
-		existingBoundary = aws.ToString(role.PermissionsBoundary.PermissionsBoundaryArn)
-	}
-	if existingBoundary != d.opts.IAMPermissionsBoundary {
-		fmt.Fprintf(d.output(), "WARNING: existing IAM role %s permissions boundary differs from resolved gamelift.iam.permissionsBoundary.\n",
-			roleName)
+	for _, w := range awsutil.RoleOverrideWarnings(roleName, role, d.opts.IAMPath, d.opts.IAMPermissionsBoundary, "gamelift.iam") {
+		fmt.Fprintln(d.output(), w)
 	}
 }
 

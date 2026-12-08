@@ -36,14 +36,17 @@ type fakeIAMClient struct {
 	deleteCalls       int
 	putRolePolicyCnt  int
 	putRolePolicyIn   *iam.PutRolePolicyInput
+	getRoleName       string // role most recently inspected
+	deleteRoleName    string // role most recently deleted
 }
 
 func notFoundPolicyErr() error {
 	return &smithy.GenericAPIError{Code: "NoSuchEntity", Message: "policy not found"}
 }
 
-func (f *fakeIAMClient) GetRole(_ context.Context, _ *iam.GetRoleInput, _ ...func(*iam.Options)) (*iam.GetRoleOutput, error) {
+func (f *fakeIAMClient) GetRole(_ context.Context, in *iam.GetRoleInput, _ ...func(*iam.Options)) (*iam.GetRoleOutput, error) {
 	f.getRoleCalls++
+	f.getRoleName = aws.ToString(in.RoleName)
 	return f.getRoleOut, f.getRoleErr
 }
 
@@ -66,7 +69,8 @@ func (f *fakeIAMClient) DetachRolePolicy(_ context.Context, _ *iam.DetachRolePol
 	return &iam.DetachRolePolicyOutput{}, nil
 }
 
-func (f *fakeIAMClient) DeleteRole(_ context.Context, _ *iam.DeleteRoleInput, _ ...func(*iam.Options)) (*iam.DeleteRoleOutput, error) {
+func (f *fakeIAMClient) DeleteRole(_ context.Context, in *iam.DeleteRoleInput, _ ...func(*iam.Options)) (*iam.DeleteRoleOutput, error) {
+	f.deleteRoleName = aws.ToString(in.RoleName)
 	f.deleteCalls++
 	return &iam.DeleteRoleOutput{}, nil
 }
@@ -212,7 +216,7 @@ func TestS3BuildAccessPolicy(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			doc := s3BuildAccessPolicy(tt.bucket)
+			doc := s3BuildAccessPolicy(tt.bucket, "")
 			if !strings.Contains(doc, tt.wantResource) {
 				t.Errorf("s3BuildAccessPolicy(%q) = %s, want resource %q", tt.bucket, doc, tt.wantResource)
 			}
@@ -229,7 +233,7 @@ func TestS3BuildAccessPolicy(t *testing.T) {
 // differs from the wanted one (or is missing/malformed) must trigger a
 // PutRolePolicy, while equivalent encodings must not.
 func TestPolicyNeedsUpdate(t *testing.T) {
-	want := s3BuildAccessPolicy("example-custom-build-storage")
+	want := s3BuildAccessPolicy("example-custom-build-storage", "")
 	tests := []struct {
 		name    string
 		current string
@@ -239,7 +243,7 @@ func TestPolicyNeedsUpdate(t *testing.T) {
 		{"identical document is kept", want, false},
 		{"URL-encoded equivalent is kept", url.QueryEscape(want), false},
 		{"invalid percent-escape needs update", "%zz broken", true},
-		{"different resource needs update", s3BuildAccessPolicy("other-bucket"), true},
+		{"different resource needs update", s3BuildAccessPolicy("other-bucket", ""), true},
 		{"malformed document needs update", "not json", true},
 	}
 	for _, tt := range tests {
@@ -258,7 +262,7 @@ func TestPolicyNeedsUpdate(t *testing.T) {
 func TestEnsureIAMRoleRepairsS3PolicyForCustomBucket(t *testing.T) {
 	iam := &fakeIAMClient{
 		getRoleOut:       ludusTaggedRole("arn:existing"),
-		getRolePolicyOut: &iam.GetRolePolicyOutput{PolicyDocument: aws.String(s3BuildAccessPolicy(""))},
+		getRolePolicyOut: &iam.GetRolePolicyOutput{PolicyDocument: aws.String(s3BuildAccessPolicy("", ""))},
 	}
 	d := &Deployer{iamClient: iam, opts: testRoleOptions()}
 
@@ -286,7 +290,7 @@ func TestEnsureIAMRoleRepairsS3PolicyForCustomBucket(t *testing.T) {
 func TestEnsureIAMRoleKeepsMatchingS3Policy(t *testing.T) {
 	iam := &fakeIAMClient{
 		getRoleOut:       ludusTaggedRole("arn:existing"),
-		getRolePolicyOut: &iam.GetRolePolicyOutput{PolicyDocument: aws.String(s3BuildAccessPolicy("example-custom-build-storage"))},
+		getRolePolicyOut: &iam.GetRolePolicyOutput{PolicyDocument: aws.String(s3BuildAccessPolicy("example-custom-build-storage", ""))},
 	}
 	d := &Deployer{iamClient: iam, opts: testRoleOptions()}
 

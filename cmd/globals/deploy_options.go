@@ -26,21 +26,25 @@ func BuildGameLiftOptions(cfg *config.Config, region string, imageURI string) ga
 	}
 }
 
-// buildEC2Options assembles effective options without AWS or runner construction.
-func buildEC2Options(cfg *config.Config, region string) ec2fleet.DeployOptions {
+// BuildEC2Options assembles effective options without AWS or runner construction.
+func BuildEC2Options(cfg *config.Config, region string) ec2fleet.DeployOptions {
 	return ec2fleet.DeployOptions{
-		Region:                region,
-		FleetName:             cfg.GameLift.FleetName,
-		InstanceType:          cfg.GameLift.InstanceType,
-		ServerPort:            cfg.Container.ServerPort,
-		MaxConcurrentSessions: cfg.GameLift.MaxConcurrentSessions,
-		S3Bucket:              cfg.EC2Fleet.S3Bucket,
-		ProjectName:           cfg.Game.ProjectName,
-		PackagedDirName:       cfg.Game.ResolvedPackagedDirName(),
-		ServerTarget:          cfg.Game.ResolvedServerTarget(),
-		ServerMap:             cfg.Game.ServerMap,
-		Arch:                  cfg.Game.ResolvedArch(),
-		AllowedCIDR:           config.ResolvedAllowedCIDR(cfg.EC2Fleet.AllowedCIDR),
-		Tags:                  tags.Build(cfg),
+		Region:                 region,
+		FleetName:              cfg.GameLift.FleetName,
+		InstanceType:           cfg.GameLift.InstanceType,
+		ServerPort:             cfg.Container.ServerPort,
+		MaxConcurrentSessions:  cfg.GameLift.MaxConcurrentSessions,
+		S3Bucket:               cfg.EC2Fleet.S3Bucket,
+		S3Prefix:               cfg.EC2Fleet.S3Prefix,
+		IAMRoleName:            cfg.EC2Fleet.IAM.RoleName,
+		IAMPath:                cfg.EC2Fleet.IAM.Path,
+		IAMPermissionsBoundary: cfg.EC2Fleet.IAM.PermissionsBoundary,
+		ProjectName:            cfg.Game.ProjectName,
+		PackagedDirName:        cfg.Game.ResolvedPackagedDirName(),
+		ServerTarget:           cfg.Game.ResolvedServerTarget(),
+		ServerMap:              cfg.Game.ServerMap,
+		Arch:                   cfg.Game.ResolvedArch(),
+		AllowedCIDR:            config.ResolvedAllowedCIDR(cfg.EC2Fleet.AllowedCIDR),
+		Tags:                   tags.Build(cfg),
 	}
 }

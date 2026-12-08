@@ -211,7 +211,7 @@ func resolveEC2Fleet(ctx context.Context, cfg *config.Config) (deploy.Target, er
 
 	r := NewRunner()
 
-	deployer := ec2fleet.NewDeployer(buildEC2Options(cfg, env.Region), awsCfg, r)
+	deployer := ec2fleet.NewDeployer(BuildEC2Options(cfg, env.Region), awsCfg, r)
 
 	return ec2fleet.NewTargetAdapter(deployer), nil
 }

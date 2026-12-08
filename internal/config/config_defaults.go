@@ -73,6 +73,19 @@ func (c GameLiftIAMConfig) ResolvedRoleName() string {
 	return c.RoleName
 }
 
+// DefaultEC2FleetIAMRoleName is the fixed IAM role name used when
+// ec2fleet.iam.roleName is unset (#863).
+const DefaultEC2FleetIAMRoleName = "LudusGameLiftEC2FleetRole"
+
+// ResolvedRoleName returns the configured IAM role name, falling back to the
+// fixed default when empty.
+func (c EC2FleetIAMConfig) ResolvedRoleName() string {
+	if c.RoleName == "" {
+		return DefaultEC2FleetIAMRoleName
+	}
+	return c.RoleName
+}
+
 // ResolvedMaxConcurrentSessions returns n when it is at least 1, otherwise
 // the documented default of one session per instance.
 func ResolvedMaxConcurrentSessions(n int) int {
