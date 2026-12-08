@@ -1,39 +1,43 @@
 # Codecov configuration. See https://docs.codecov.com/docs/codecov-yaml
 #
-# Coverage is uploaded from the Linux test leg via OIDC (no stored CODECOV_TOKEN).
+# Upload: each OS test job sends tokenless public-PR reports. On default-branch
+# pushes, the separate coverage-upload job uses OIDC. No PR job receives an
+# upload secret or id-token permission.
+# CI must send override_commit/override_branch on every run (including push to
+# the default branch) so Codecov stores base reports — otherwise PRs hit
+# "Missing base commit" / "Coverage data is unknown" (docs.codecov.com/docs/error-reference).
 #
-# Soft target: 80%.
-#   - patch:   ENFORCED (soft) — new/changed lines in a PR must be >=80% covered,
-#              so new code pays its way. This posts a FAILING codecov/patch status
-#              when under target (visible red in the PR checks), but codecov/patch
-#              is intentionally NOT in main's required-status-checks ruleset: a
-#              skipped/failed Codecov upload (we run fail_ci_if_error:false) must
-#              never deadlock a PR. Self-police on the red; promote to a hard gate
-#              later by adding codecov/patch to the ruleset if desired.
-#   - project: informational — overall coverage is still well below 80% (much of
-#              the deploy/AWS/wsl surface is I/O-bound and E2E-covered), so the
-#              whole-repo number must not block PRs. Revisit once it climbs.
+# PR visibility: Codecov GitHub App posts `codecov/patch` + often a PR comment
+# only after BOTH base and head reports process. Soft gate — keep it OUT of the
+# ruleset required checks so App lag/outage cannot deadlock merges.
+#
+# Gates:
+#   - project: overall coverage may not drop more than the threshold vs base
+#   - patch:   new/changed lines in a PR must meet the target (90%)
 coverage:
   status:
     project:
       default:
-        target: 80%
-        threshold: 1%       # tolerate <=1% drift
-        informational: true # report only; do not block
+        target: auto      # compare against the base commit's coverage
+        threshold: 1%      # tolerate <=1% drift before failing
     patch:
       default:
-        target: 80%         # new/changed lines must be >=80% covered
-        informational: false # ENFORCED — blocks the PR if new code is under-covered
+        target: 90%        # new/changed lines must be >=90% covered (no new
+                           # function ships untested; strive for 100%)
+
+# Inline annotations on the PR Files tab (when the GitHub App is installed).
+github_checks:
+  annotations: true
 
 # Virtual coverage groupings by path — no upload changes required. Lets the
 # dashboard and PR comment break coverage down by architectural layer.
+# Adjust the component paths to match this repo's package layout.
 component_management:
   default_rules:
     statuses:
       - type: project
-        target: 80%
+        target: auto
         threshold: 1%
-        informational: true
   individual_components:
     - component_id: cmd
       name: cmd (CLI layer)
@@ -47,10 +51,8 @@ component_management:
 comment:
   layout: "reach, diff, flags, components, files"
   behavior: default
-  require_changes: false
+  require_changes: false   # still comment when coverage is unaffected (docs PRs)
 
 # Paths excluded from coverage math.
 ignore:
   - "**/*_test.go"
-  - "**/testdata/**"
-  - "internal/wrapper/**"   # separate PID-1 binary compiled into the container; E2E-covered
