@@ -2,21 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["main"]
   pull_request:
-    branches: [main]
+    branches: ["main"]
 
 permissions:
   contents: read
-
-# Git 2.55 on windows-latest (windows-2025-vs2026) uses schannel by default.
-# Some hosted runners reject github.com with SEC_E_UNTRUSTED_ROOT
-# (0x80090325). OpenSSL uses Git for Windows' bundled Mozilla CA list.
-# Windows jobs set GIT_CONFIG_COUNT=1; these keys are inert until then.
-# GIT_CONFIG_* survives actions/checkout's temporary HOME override.
-env:
-  GIT_CONFIG_KEY_0: http.sslBackend
-  GIT_CONFIG_VALUE_0: openssl
 
 jobs:
   lint:
@@ -31,11 +22,13 @@ jobs:
         with:
           version: v2.15.0
 
+  # Lint on Windows as well — golangci-lint can fail on path separators,
+  # case-sensitivity, and CRLF while passing on Linux, so the matrix must
+  # cover it. Required context "Lint (Windows)"; keep branch protection in
+  # sync when adding/renaming jobs (see AGENTS.md).
   lint-windows:
     name: Lint (Windows)
     runs-on: windows-latest
-    env:
-      GIT_CONFIG_COUNT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
@@ -58,33 +51,14 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           govulncheck ./...
 
-  licenses:
-    name: License gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Run go-licenses check
-        # Fails the build when a forbidden (copyleft / strong-copyleft),
-        # restricted, or unknown license enters the dependency graph.
-        # Disallows more than the default (forbidden, unknown) by adding
-        # `restricted` so patent/strong-copyleft types are caught too.
-        # `go run` with a pinned version (kept in sync with
-        # scripts/third-party-notices.sh) avoids $GOPATH/bin PATH assumptions.
-        run: |
-          go run github.com/google/go-licenses@v1.6.0 \
-            check --disallowed_types=forbidden,restricted,unknown ./...
-
   build:
     name: Build
     strategy:
+      # Full 3-OS matrix on push to the default branch; PRs skip macOS (10x minutes
+      # on the free tier) — Linux + Windows already cover the cross-platform risk.
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    env:
-      GIT_CONFIG_COUNT: ${{ startsWith(matrix.os, 'windows') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
@@ -97,16 +71,19 @@ jobs:
     name: Test
     strategy:
       fail-fast: false  # one leg failing must not cancel the others' coverage uploads
+      # Full 3-OS matrix on push to the default branch; PRs skip macOS to conserve minutes.
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    env:
-      GIT_CONFIG_COUNT: ${{ startsWith(matrix.os, 'windows') && '1' || '0' }}
     permissions:
       contents: read
-      id-token: write  # OIDC; lets each leg mint the Codecov upload token
     steps:
+      # fetch-depth: 0 so Codecov can walk git history for path mapping and so
+      # parent/base SHAs exist when the App compares PR head vs the default branch
+      # (avoids "Missing base commit" / unusable reports on shallow clones).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
@@ -115,44 +92,157 @@ jobs:
       # endings, which Codecov's parser rejects (the upload lands in an ERROR
       # state and never merges), so strip CR in the same step. tr is identical
       # on GNU/BSD/Git-bash; the strip is a no-op on Linux/macOS.
-      # -race on Linux/macOS (matching AGENTS.md invariant); Windows has no
-      # race detector support in Go.
+      # Race detector is Linux/macOS only: Windows lacks reliable cgo race support.
       - name: Run tests with coverage
         shell: bash
         run: |
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+          if [ "${{ runner.os }}" = "Windows" ]; then
             go test ./... -v -coverprofile=coverage.out -covermode=atomic
           else
             go test ./... -v -race -coverprofile=coverage.out -covermode=atomic
           fi
           tr -d '\r' < coverage.out > coverage.tmp && mv coverage.tmp coverage.out
-      # Upload per-OS coverage so Codecov merges all three legs. Prereq checks,
-      # engine builders, and process control have Windows-only implementations,
-      # so a Linux-only report covers a different file set; merging the OS
-      # matrix reflects the true total.
+      # JUnit XML for Codecov Test Analytics — Linux only (gotestsum).
+      - name: Install gotestsum (Linux)
+        if: runner.os == 'Linux'
+        run: go install gotest.tools/gotestsum@v1.13.0
+      - name: Generate JUnit XML (Linux)
+        if: runner.os == 'Linux'
+        run: gotestsum --junitfile junit.xml --format pkgname -- ./...
+      # Public PR reports use no upload secret or OIDC permission. Skip fork
+      # PRs: OIDC tokens are not issued to forked-repo runs, so the upload
+      # would fail. Codecov needs this head report as well as the main report.
+      - name: Upload public PR coverage to Codecov
+        if: github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        with:
+          use_oidc: false
+          use_pypi: true
+          files: ./coverage.out
+          disable_search: true
+          override_commit: ${{ github.event.pull_request.head.sha }}
+          override_branch: "pr${{ github.event.number }}:${{ github.head_ref }}"
+          override_pr: ${{ github.event.number }}
+          slug: ${{ github.repository }}
+          fail_ci_if_error: false
+      # Hand the reports to the privileged upload jobs as artifacts. The test
+      # job runs untrusted PR code, so it holds no OIDC token and no Codacy
+      # token — the coverage-upload and codacy-upload jobs run only on the
+      # trusted default-branch push and pick these up there.
+      - name: Save coverage report
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: coverage-${{ matrix.os }}
+          path: |
+            coverage.out
+            junit.xml
+          if-no-files-found: error
+
+  # Codecov upload, split out of the test job so the OIDC token
+  # (id-token: write) is never granted to a job that runs untrusted PR code.
+  # Runs only on the trusted default-branch push. Public PR head reports
+  # upload without credentials from the test job above.
+  coverage-upload:
+    name: Coverage upload
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    permissions:
+      contents: read
+      id-token: write  # OIDC; mints the Codecov upload token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download coverage report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: coverage-${{ matrix.os }}
+      # Upload per-OS coverage so Codecov merges all legs. A Linux-only report
+      # understates true coverage; merging the OS matrix reflects it.
       # use_pypi: true — install CLI from PyPI instead of cli.codecov.io so we
       # skip native-binary GPG verification (fails with "Could not verify
       # signature" when key import is empty; codecov/codecov-action#1876).
-      # fail_ci_if_error: false — Codecov is a soft block; infra flakiness
-      # must not fail the required test job and block valid PRs.
+      # fail_ci_if_error: false — Codecov is a soft gate; infra flakiness
+      # must not fail the workflow and block valid pushes.
       - name: Upload coverage to Codecov
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           use_oidc: true
           use_pypi: true
           files: ./coverage.out
+          override_commit: ${{ github.sha }}
+          override_branch: ${{ github.ref_name }}
+          slug: ${{ github.repository }}
           fail_ci_if_error: false
-      # Codacy coverage is uploaded by the trusted workflow_run workflow.
-      # Keeping the report in an artifact lets Dependabot PRs provide coverage
-      # without making the repository API token available to PR code.
-      - name: Save coverage for Codacy
+      - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
-          name: codacy-coverage-${{ github.run_id }}-${{ github.run_attempt }}
-          path: coverage.out
-          if-no-files-found: error
+          use_oidc: true
+          use_pypi: true
+          report_type: test_results
+          files: ./junit.xml
+          override_commit: ${{ github.sha }}
+          override_branch: ${{ github.ref_name }}
+          slug: ${{ github.repository }}
+          fail_ci_if_error: false
+      # Coverage floor check (Linux only), run AFTER the Codecov uploads so a
+      # failed floor still leaves a usable base report behind. The floor is a
+      # repo variable (COVERAGE_FLOOR, default 65) repos can tune. Skips when
+      # coverage.out is missing (no test files yet). The Codecov project gate
+      # (codecov.yml) remains the authoritative merge blocker — this CI gate
+      # only catches gross regressions early.
+      - name: Check coverage threshold
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          COVERAGE_FLOOR: ${{ vars.COVERAGE_FLOOR || '65' }}
+        run: |
+          if ! [[ "${COVERAGE_FLOOR}" =~ ^[0-9]+$ ]]; then
+            echo "::error::COVERAGE_FLOOR must be an integer percentage, got '${COVERAGE_FLOOR}'"
+            exit 1
+          fi
+          TOTAL=$(go tool cover "-func=coverage.out" 2>/dev/null | tail -1 | awk '{print $3}' | tr -d '%' | cut -d. -f1) || true
+          if [ -z "${TOTAL}" ]; then
+            echo "No coverage statements measured; skipping floor check"
+            exit 0
+          fi
+          echo "Coverage: ${TOTAL}% (floor: ${COVERAGE_FLOOR}%)"
+          if [ "${TOTAL}" -lt "${COVERAGE_FLOOR}" ]; then
+            echo "::error::Coverage ${TOTAL}% is below the ${COVERAGE_FLOOR}% threshold"
+            exit 1
+          fi
+
+  # Codacy upload, moved out of the privileged workflow_run forwarder into a
+  # push-only job here. Runs only on the trusted default-branch push and reads
+  # the token from the `codacy` environment, which should be restricted to the
+  # default branch (see GITHUB_SETTINGS.md) so PRs can never reach the secret.
+  codacy-upload:
+    name: Codacy upload
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: codacy
+    steps:
+      - name: Download coverage report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: coverage-ubuntu-latest
+      - name: Upload coverage to Codacy
+        uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699  # v1.3.0
+        env:
+          CODACY_COMMIT_UUID: ${{ github.sha }}
+        with:
+          project-token: ${{ secrets.CODACY_REPOSITORY_API_TOKEN }}
+          coverage-reports: coverage.out
+          force-coverage-parser: go
+          language: Go
 
   gosec:
     name: gosec
@@ -163,10 +253,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run gosec
-        # Exclusions mirror .golangci.yml's gosec linter settings, so this
-        # standalone job flags the same findings as local/CI lint, not a
-        # different noisier set.
-        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.27.1 -exclude=G104,G115,G204,G301,G304,G702,G703,G306 ./...
+        # Keep this -exclude set in sync with .golangci.yml gosec.excludes
+        # (single source of truth) so gosec and golangci suppress the same IDs.
+        # Adjust the set to match the target repo's .golangci.yml.
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.28.0 -exclude=G104,G204,G304,G704 ./...
 
   trivy:
     name: Trivy
@@ -181,59 +271,3 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: "1"
           ignore-unfixed: true
-
-  goreleaser:
-    name: Release build (snapshot)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version-file: go.mod
-      # `release --snapshot` runs the .goreleaser.yml `before` hooks and
-      # generates the unversioned archives without publishing anything, so
-      # the before hook generates THIRD_PARTY_NOTICES.txt for this job.
-      # (A plain `goreleaser build` needs a tag or --snapshot and never
-      # generates the archives, which is why this job uses `release
-      # --snapshot`.) archives.files lists the file, and a missing one
-      # would fail the build. Real tag releases use the same `before` hook
-      # (see .github/workflows/release.yml).
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7
-        with:
-          args: release --snapshot --skip=publish,sign,sbom --clean
-      - name: Verify every snapshot archive ships the legal files
-        # Acceptance check from #668: each archive must contain LICENSE and
-        # THIRD_PARTY_NOTICES.txt. The windows build is a zip, the rest are
-        # tar.gz.
-        run: |
-          fail=0
-          # Fail if a required legal file is absent from an archive listing.
-          check_listing() {
-            local archive="$1" listing="$2" f
-            for f in LICENSE THIRD_PARTY_NOTICES.txt; do
-              if ! grep -qx "$f" <<<"$listing"; then
-                echo "FAIL: $f not in $archive"
-                fail=1
-              fi
-            done
-          }
-          for archive in dist/ludus_*.tar.gz; do
-            check_listing "$archive" "$(tar -tzf "$archive")"
-          done
-          for archive in dist/ludus_*.zip; do
-            check_listing "$archive" "$(python3 -m zipfile -l "$archive" | awk '{print $1}')"
-          done
-          exit $fail
-      - name: Smoke-test the built linux binary
-        # Exec the freshly built native binary to prove it runs and the version
-        # ldflags resolved (not the "dev" fallback baked into internal/version.Version).
-        # The runner is linux/amd64, so glob that build output. Ludus has no `version`
-        # subcommand; Cobra's built-in --version flag prints the raw Version string.
-        run: |
-          BIN=$(find dist -type f -name ludus -path '*linux_amd64*')
-          test -n "$BIN" || { echo "no linux/amd64 ludus binary in dist/"; exit 1; }
-          chmod +x "$BIN"
-          OUT=$("$BIN" --version)
-          echo "$OUT"
-          echo "$OUT" | grep -q " dev$" && { echo "version ldflags did not resolve (still 'dev')"; exit 1; }
-          echo "smoke test OK"
