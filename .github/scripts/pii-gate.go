@@ -246,13 +246,13 @@ func RunCLI(args []string, out io.Writer) int {
 		_, _ = fmt.Fprintln(out, "usage: pii-gate MANIFEST BATCH")
 		return 2
 	}
-	manifest, err := os.Open(args[0])
+	manifest, err := os.Open(args[0]) // #nosec G703 -- CI helper receives trusted paths from workflow
 	if err != nil {
 		_, _ = fmt.Fprintln(out, "cannot open tracked-tree manifest")
 		return 2
 	}
 	defer func() { _ = manifest.Close() }()
-	batch, err := os.Open(args[1])
+	batch, err := os.Open(args[1]) // #nosec G703 -- CI helper receives trusted paths from workflow
 	if err != nil {
 		_, _ = fmt.Fprintln(out, "cannot open tracked blobs")
 		return 2
