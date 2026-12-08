@@ -86,24 +86,36 @@ func TestAdapterStatus(t *testing.T) {
 	}
 }
 
-func TestAdapterSessions(t *testing.T) {
+func TestAdapterCreateSession_RequiresDeployment(t *testing.T) {
 	isolateState(t)
-	fake := &fakeGameLift{}
-	a := newRegressionDeployer(t, fake, DeployOptions{})
+	a := newRegressionDeployer(t, &fakeGameLift{}, DeployOptions{})
 
 	if _, err := a.CreateSession(context.Background(), 4); err == nil || !strings.Contains(err.Error(), "ludus deploy anywhere") {
 		t.Fatalf("CreateSession() error = %v, want guidance to deploy first", err)
 	}
+}
 
+func TestAdapterCreateSession(t *testing.T) {
+	isolateState(t)
+	fake := &fakeGameLift{}
+	a := newRegressionDeployer(t, fake, DeployOptions{})
 	if err := state.UpdateAnywhere(&state.AnywhereState{FleetID: "fleet-1", LocationName: "custom-loc"}); err != nil {
 		t.Fatal(err)
 	}
+
 	info, err := a.CreateSession(context.Background(), 4)
+
 	if err != nil || info.SessionID != "sess-test" || !fake.createdSession {
 		t.Fatalf("CreateSession() = %+v, %v; want sess-test", info, err)
 	}
+}
+
+func TestAdapterDescribeSession(t *testing.T) {
+	fake := &fakeGameLift{}
+	a := newRegressionDeployer(t, fake, DeployOptions{})
 
 	status, err := a.DescribeSession(context.Background(), "sess-test")
+
 	if err != nil || status != "ACTIVE" || !fake.describedSessions {
 		t.Errorf("DescribeSession() = %q, %v; want ACTIVE", status, err)
 	}
