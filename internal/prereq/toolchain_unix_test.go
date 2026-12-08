@@ -26,11 +26,15 @@ type tarEntry struct {
 	mode int64
 	body string
 	link string
+	pax  map[string]string // PAX records, for global header entries
 }
 
 // header fills in the defaults a tarEntry leaves out: regular file, mode 0755.
 func (e tarEntry) header() *tar.Header {
-	hdr := &tar.Header{Name: e.name, Typeflag: e.typ, Mode: e.mode, Linkname: e.link}
+	if e.typ == tar.TypeXGlobalHeader { // the writer accepts only PAX records here
+		return &tar.Header{Typeflag: e.typ, PAXRecords: e.pax}
+	}
+	hdr := &tar.Header{Name: e.name, Typeflag: e.typ, Mode: e.mode, Linkname: e.link, PAXRecords: e.pax}
 	if hdr.Typeflag == 0 {
 		hdr.Typeflag = tar.TypeReg
 	}
@@ -71,8 +75,12 @@ func buildArchive(t *testing.T, entries []tarEntry) []byte {
 // linuxToolchainEntries mirrors Epic's native-linux archive: an ELF host
 // compiler plus a relative symlink, under an optional top-level folder.
 func linuxToolchainEntries(prefix string) []tarEntry {
-	bin := prefix + toolchain.LinuxHostArchDir + "/bin/"
+	archDir := prefix + toolchain.LinuxHostArchDir + "/"
+	bin := archDir + "bin/"
 	return []tarEntry{
+		{name: "pax_global_header", typ: tar.TypeXGlobalHeader, pax: map[string]string{"comment": "built by test"}},
+		{name: archDir, typ: tar.TypeDir},
+		{name: bin, typ: tar.TypeDir},
 		{name: bin + "clang++", body: "\x7fELF\x02\x01\x01compiler"},
 		{name: bin + "clang", typ: tar.TypeSymlink, link: "clang++"},
 		{name: prefix + "ToolchainVersion.txt", mode: 0o644, body: "v26"},
@@ -331,6 +339,105 @@ func TestInstallUnixCrossCompileToolchain_IgnoresSymlinkedCacheEntry(t *testing.
 	}
 }
 
+// A second init --fix run (or a retry after a failed extract) reuses the
+// archive cached by the first instead of downloading 1.5 GB again.
+func TestInstallUnixCrossCompileToolchain_ReusesCachedArchive(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "must not be called", http.StatusInternalServerError)
+	}))
+	t.Cleanup(ts.Close)
+	tc := testToolchainCheck(t, ts.URL+archiveName())
+	cached := cachePathOf(t, tc.Required)
+	if err := os.WriteFile(cached, buildArchive(t, linuxToolchainEntries(testToolchainDir+"/")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := installUnixCrossCompileToolchain(t.TempDir(), tc)
+	if !got.Passed {
+		t.Fatalf("got %+v, want the cached archive installed without a download", got)
+	}
+	assertExists(t, cached, false) // removed after a successful install
+}
+
+func TestInstallUnixCrossCompileToolchain_CannotCreateToolchainDirectory(t *testing.T) {
+	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+archiveName())
+	notADir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notADir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := installUnixCrossCompileToolchain(notADir, tc)
+	if got.Passed || !strings.Contains(got.Message, "failed to create toolchain directory") {
+		t.Fatalf("got %+v, want a directory-creation failure", got)
+	}
+}
+
+func TestInstallUnixCrossCompileToolchain_NoUserCacheDirectory(t *testing.T) {
+	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+archiveName())
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+
+	got := installUnixCrossCompileToolchain(t.TempDir(), tc)
+	if got.Passed || !strings.Contains(got.Message, "cache directory") {
+		t.Fatalf("got %+v, want a cache-directory failure", got)
+	}
+}
+
+func TestCachedArchivePath_CannotCreateDirectory(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", blocker)
+
+	if _, err := cachedArchivePath(&toolchain.ToolchainSpec{SDKVersion: "v26"}); err == nil {
+		t.Error("cachedArchivePath() = nil error, want a failure when the cache dir cannot be created")
+	}
+}
+
+func TestExtractTarGz_ReadErrors(t *testing.T) {
+	junk := gzipBytes(t, bytes.Repeat([]byte{0x01}, 1024))
+	tests := []struct {
+		name    string
+		archive func(dir string) string
+		dst     func(dir string) string
+	}{
+		{"missing archive", func(dir string) string { return filepath.Join(dir, "none.tar.gz") }, func(dir string) string { return dir }},
+		{"missing destination", func(dir string) string { return writeArchive(t, dir, buildArchive(t, linuxToolchainEntries(""))) }, func(dir string) string { return filepath.Join(dir, "none") }},
+		{"gzip without tar content", func(dir string) string { return writeArchive(t, dir, junk) }, func(dir string) string { return dir }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := extractTarGz(tt.archive(dir), tt.dst(dir)); err == nil {
+				t.Error("extractTarGz() = nil, want an error")
+			}
+		})
+	}
+}
+
+func gzipBytes(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func writeArchive(t *testing.T, dir string, data []byte) string {
+	t.Helper()
+	path := filepath.Join(dir, "a.tar.gz")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestExtractTarGz_RejectsUnsafeEntries(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -411,6 +518,9 @@ func TestFindExtractedToolchain(t *testing.T) {
 	dir := t.TempDir()
 	if got := findExtractedToolchain(dir, "v26_clang-20"); got != "" {
 		t.Fatalf("empty dir = %q, want empty", got)
+	}
+	if got := findExtractedToolchain(filepath.Join(dir, "missing"), "v26_clang-20"); got != "" {
+		t.Fatalf("missing dir = %q, want empty", got)
 	}
 	want := filepath.Join(dir, testToolchainDir)
 	if err := os.Mkdir(want, 0755); err != nil {
