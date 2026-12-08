@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jpvelasco/ludus/cmd/globals"
+	"github.com/jpvelasco/ludus/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -60,7 +61,7 @@ func runSet(cmd *cobra.Command, args []string) error {
 
 	// The document is seeded with the file's current contents so the write
 	// preserves every other field.
-	doc, _, err := globals.NewConfigDocument(cfgFile)
+	doc, _, err := config.LoadDocument(cfgFile)
 	if err != nil {
 		return err
 	}
@@ -68,7 +69,7 @@ func runSet(cmd *cobra.Command, args []string) error {
 	// Convert numeric and boolean strings to their typed values
 	doc.Set(key, parseValue(value))
 
-	if err := globals.SaveConfigDocument(doc, cfgFile); err != nil {
+	if err := doc.Save(cfgFile); err != nil {
 		return err
 	}
 
@@ -80,7 +81,7 @@ func runGet(cmd *cobra.Command, args []string) error {
 	key := args[0]
 	cfgFile := globals.ResolveConfigFile()
 
-	doc, exists, err := globals.NewConfigDocument(cfgFile)
+	doc, exists, err := config.LoadDocument(cfgFile)
 	if err != nil {
 		return err
 	}
@@ -92,7 +93,10 @@ func runGet(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("key %q not found in %s", key, cfgFile)
 	}
 
-	val := doc.Get(key)
+	val, err := doc.Get(key)
+	if err != nil {
+		return err
+	}
 	fmt.Println(formatValue(val))
 	return nil
 }

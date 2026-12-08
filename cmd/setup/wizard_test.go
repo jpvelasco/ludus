@@ -148,16 +148,16 @@ func TestRunSetupFullWizard(t *testing.T) {
 		t.Fatalf("read ludus.yaml: %v", err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "UnrealEngine-5.8") || !strings.Contains(content, "sourcepath:") {
+	if !strings.Contains(content, "UnrealEngine-5.8") || !strings.Contains(content, "sourcePath:") {
 		t.Errorf("config missing engine source path:\n%s", content)
 	}
 	for _, want := range []string{
 		"version: 5.8.1",
-		"projectname: MyGame",
+		"projectName: MyGame",
 		"target: stack",
 		"region: eu-central-1",
-		"accountid: \"123456789012\"",
-		"instancetype: c6i.xlarge",
+		"accountId: \"123456789012\"",
+		"instanceType: c6i.xlarge",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("config missing %q:\n%s", want, content)

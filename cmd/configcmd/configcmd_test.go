@@ -194,3 +194,62 @@ func TestRunGet_UnreadableConfig(t *testing.T) {
 		t.Error("expected error reading malformed config")
 	}
 }
+
+// TestRunSetPreservesKeyCaseAndComments reproduces #861: `config set` must
+// change only the target key. Key case (including the user-chosen aws.tags
+// keys), ordering, and comments survive the rewrite.
+func TestRunSetPreservesKeyCaseAndComments(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const seed = `# my config
+aws:
+  accountId: "123456789012"
+  tags:
+    project: x
+    ManagedBy: y # owner tag
+container:
+  tag: latest
+`
+	if err := os.WriteFile("custom.yaml", []byte(seed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	globals.SetGlobals(t, nil, globals.WithConfigFile("custom.yaml"))
+
+	if err := runSet(nil, []string{"container.tag", "some-tag"}); err != nil {
+		t.Fatalf("runSet() error: %v", err)
+	}
+
+	data, err := os.ReadFile("custom.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(seed, "tag: latest", "tag: some-tag", 1); string(data) != want {
+		t.Errorf("config set changed more than container.tag:\n got:\n%s\nwant:\n%s", data, want)
+	}
+}
+
+func TestRunGet_ReadsKeyCaseInsensitively(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("custom.yaml", []byte("gamelift:\n  instanceType: c6g.large\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	globals.SetGlobals(t, nil, globals.WithConfigFile("custom.yaml"))
+
+	out, err := captureConfigStdout(t, func() error {
+		return runGet(nil, []string{"gamelift.instancetype"})
+	})
+	if err != nil || strings.TrimSpace(out) != "c6g.large" {
+		t.Errorf("runGet() = %q, %v; want c6g.large, nil", out, err)
+	}
+}
+
+func TestRunGet_UndecodableValue(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("custom.yaml", []byte("tags:\n  a: 1\n  a: 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	globals.SetGlobals(t, nil, globals.WithConfigFile("custom.yaml"))
+
+	if err := runGet(nil, []string{"tags"}); err == nil || !strings.Contains(err.Error(), "decoding tags") {
+		t.Errorf("runGet() error = %v, want a decode failure", err)
+	}
+}

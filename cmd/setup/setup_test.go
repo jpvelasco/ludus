@@ -146,13 +146,13 @@ container:
 	content := string(data)
 
 	assertConfigContains(t, content, []string{
-		"sourcepath: /opt/UnrealEngine",
-		"projectname: Lyra",
+		"sourcePath: /opt/UnrealEngine",
+		"projectName: Lyra",
 		"target: gamelift",
 		"region: eu-west-1",
 	}, "wizard value")
 	assertConfigContains(t, content, unpromptedConfigFields, "preserved field")
-	if strings.Contains(content, "ecrrepository: ludus-server") {
+	if strings.Contains(content, "ecrRepository: ludus-server") {
 		t.Errorf("custom ECR repository was overwritten with the default:\n%s", content)
 	}
 }
@@ -161,22 +161,22 @@ container:
 // must carry them over from the existing document (#703).
 var unpromptedConfigFields = []string{
 	"backend: podman",
-	"maxjobs: 8",
+	"maxJobs: 8",
 	"arch: arm64",
-	"servermap: MyCustomMap",
+	"serverMap: MyCustomMap",
 	"mode: zen",
-	"zenpath: /custom/zen",
-	"localpath: /custom/ddc",
-	"maskaccountid: false",
+	"zenPath: /custom/zen",
+	"localPath: /custom/ddc",
+	"maskAccountId: false",
 	"dir: /custom/logs",
-	"retainruns: 5",
-	"outputdir: /custom/out",
-	"s3bucket: my-bucket",
-	"allowedcidr: 10.0.0.0/8",
-	"accountid: \"111122223333\"",
-	"ecrrepository: custom-repo",
-	"fleetname: custom-fleet",
-	"imagename: custom-image",
+	"retainRuns: 5",
+	"outputDir: /custom/out",
+	"s3Bucket: my-bucket",
+	"allowedCidr: 10.0.0.0/8",
+	"accountId: \"111122223333\"",
+	"ecrRepository: custom-repo",
+	"fleetName: custom-fleet",
+	"imageName: custom-image",
 }
 
 func assertConfigContains(t *testing.T, content string, wants []string, label string) {
@@ -212,7 +212,7 @@ func TestWriteConfigUnreadableFileStartsFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "projectname: Game") {
+	if !strings.Contains(content, "projectName: Game") {
 		t.Errorf("config missing wizard values after fresh write:\n%s", content)
 	}
 	if strings.Contains(content, "version: [5.8") {
@@ -274,14 +274,14 @@ func TestWriteConfig(t *testing.T) {
 	}
 	content := string(data)
 	for _, want := range []string{
-		"sourcepath: /opt/UnrealEngine",
+		"sourcePath: /opt/UnrealEngine",
 		"version: 5.7.3",
-		"projectname: Lyra",
-		"contentsourcepath: /games/LyraStarterGame",
+		"projectName: Lyra",
+		"contentSourcePath: /games/LyraStarterGame",
 		"target: gamelift",
 		"region: us-west-2",
-		"accountid: \"123456789012\"",
-		"instancetype: c6i.xlarge",
+		"accountId: \"123456789012\"",
+		"instanceType: c6i.xlarge",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("config missing %q:\n%s", want, content)

@@ -54,7 +54,7 @@ func TestWriteConfigProjectPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "projectpath: /games/Game.uproject") {
+	if !strings.Contains(string(data), "projectPath: /games/Game.uproject") {
 		t.Errorf("expected projectPath in config:\n%s", data)
 	}
 }
