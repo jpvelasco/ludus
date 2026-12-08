@@ -130,28 +130,13 @@ func TestCreateBuildReportsRetryFailure(t *testing.T) {
 // ZipAndUpload puts the archive in the configured bucket under the configured
 // prefix, without touching bucket creation (#863).
 func TestZipAndUploadUsesConfiguredBucketAndPrefix(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	cache := filepath.Join(home, ".cache", "ludus", "game-server-wrapper")
-	binary := wrapper.BinaryPath(cache, "linux", "amd64")
-	if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(binary, []byte("wrapper"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	buildDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(buildDir, "server.bin"), []byte("server"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	buildDir := stubWrapperAndBuild(t)
 	s3Fake := &fakeS3Client{}
-	var out bytes.Buffer
 	d := &Deployer{
 		opts:         DeployOptions{FleetName: "fleet-1", S3Bucket: "acme-builds", S3Prefix: "team-a/ludus", Arch: "amd64", ServerPort: 7777},
 		s3Client:     s3Fake,
 		Runner:       runner.NewRunner(false, true),
-		outputWriter: &out,
+		outputWriter: &bytes.Buffer{},
 	}
 
 	bucket, key, err := d.ZipAndUpload(context.Background(), buildDir)
@@ -165,4 +150,24 @@ func TestZipAndUploadUsesConfiguredBucketAndPrefix(t *testing.T) {
 	if s3Fake.putCalls != 1 || s3Fake.putBucket != bucket || s3Fake.putKey != key {
 		t.Errorf("PutObject = %d calls to %s/%s, want one upload to %s/%s", s3Fake.putCalls, s3Fake.putBucket, s3Fake.putKey, bucket, key)
 	}
+}
+
+// stubWrapperAndBuild caches a fake game server wrapper binary under a temp
+// home (so no clone or build runs) and returns a server build directory.
+func stubWrapperAndBuild(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	binary := wrapper.BinaryPath(filepath.Join(home, ".cache", "ludus", "game-server-wrapper"), "linux", "amd64")
+	buildDir := t.TempDir()
+	for path, content := range map[string]string{binary: "wrapper", filepath.Join(buildDir, "server.bin"): "server"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return buildDir
 }
