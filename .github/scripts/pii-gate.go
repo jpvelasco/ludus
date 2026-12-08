@@ -34,9 +34,36 @@ var shapes = []struct {
 	{"snapshot", `snap-0[0-9a-f]{8,17}`},
 }
 
+// synthetic holds exact values that are public or documentation examples:
+// the AWS docs placeholder account/AMI, plus Canonical's and Amazon's public
+// image-publisher account IDs (published in every AMI lookup).
 var synthetic = map[string]bool{
 	"123456789012": true, "000000000000": true, "999999999999": true,
 	"ami-0123456789abcdef0": true, "ami-0abcdef1234567890": true,
+	"099720109477": true, "137112412989": true,
+}
+
+// placeholderSuffixes are the AWS-documentation example hex bodies; any
+// resource shape carrying one (i-0123456789abcdef0, vpc-0abcdef1234567890, ...)
+// is a placeholder, not an account resource.
+var placeholderSuffixes = []string{"-0123456789abcdef0", "-0abcdef1234567890"}
+
+// exempt reports whether a recognized value is obviously synthetic: an exact
+// public/documentation value, an account ID made of one repeated digit
+// (111111111111), or a resource ID with a documentation placeholder body.
+func exempt(value string) bool {
+	if synthetic[value] {
+		return true
+	}
+	if len(value) == 12 && strings.Count(value, value[:1]) == 12 {
+		return true
+	}
+	for _, suffix := range placeholderSuffixes {
+		if strings.HasSuffix(value, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 var identifierRE = func() *regexp.Regexp {
@@ -115,7 +142,7 @@ func Scan(r io.Reader, policy Policy) ([]Match, error) {
 func ScanBytes(data []byte, policy Policy) []Match {
 	var matches []Match
 	for _, match := range recognized(data) {
-		if !synthetic[match.Value] && !policy[match.Value] {
+		if !exempt(match.Value) && !policy[match.Value] {
 			matches = append(matches, match)
 		}
 	}
