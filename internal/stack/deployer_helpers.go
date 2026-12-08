@@ -24,7 +24,7 @@ func (d *StackDeployer) describeStack(ctx context.Context) (*cftypes.Stack, erro
 		return nil, err
 	}
 	if len(out.Stacks) == 0 {
-		return nil, fmt.Errorf("stack %q not found", d.opts.StackName)
+		return nil, fmt.Errorf("stack %q does not exist", d.opts.StackName)
 	}
 	return &out.Stacks[0], nil
 }
