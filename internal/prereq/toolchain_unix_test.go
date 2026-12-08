@@ -97,11 +97,29 @@ func serveBytes(t *testing.T, body []byte) string {
 
 func archiveName() string { return "/native-linux-" + testToolchainDir + ".tar.gz" }
 
+// isolateUserCache points the per-user cache at a temp dir so tests never
+// touch (or trust) the developer's real cache.
+func isolateUserCache(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+}
+
 func testToolchainCheck(t *testing.T, archiveURL string) toolchain.CheckResult {
 	t.Helper()
+	isolateUserCache(t)
 	spec := &toolchain.ToolchainSpec{SDKVersion: uniqueSDKVersion(t), DirPrefix: "v26_clang-20", LinuxArchiveURL: archiveURL}
-	t.Cleanup(func() { _ = os.Remove(cachedArchivePath(spec)) })
 	return toolchain.CheckResult{Required: spec}
+}
+
+func cachePathOf(t *testing.T, spec *toolchain.ToolchainSpec) string {
+	t.Helper()
+	path, err := cachedArchivePath(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func installFrom(t *testing.T, root string, entries []tarEntry) (CheckResult, toolchain.CheckResult) {
@@ -156,7 +174,7 @@ func TestInstallUnixCrossCompileToolchain_ExtractsUsableToolchain(t *testing.T) 
 				t.Errorf("extracted toolchain not usable: %v", err)
 			}
 			assertCompilerLayout(t, target)
-			assertExists(t, cachedArchivePath(tc.Required), false)
+			assertExists(t, cachePathOf(t, tc.Required), false)
 		})
 	}
 }
@@ -198,7 +216,7 @@ func TestInstallUnixCrossCompileToolchain_ExtractFailures(t *testing.T) {
 				t.Fatalf("got %+v, want failure containing %q", got, tt.want)
 			}
 			assertSDKDirEntries(t, root, nil)
-			assertExists(t, cachedArchivePath(tc.Required), true)
+			assertExists(t, cachePathOf(t, tc.Required), true)
 		})
 	}
 }
@@ -210,7 +228,7 @@ func TestInstallUnixCrossCompileToolchain_UnexpectedArchiveName(t *testing.T) {
 	if got.Passed || !strings.Contains(got.Message, "does not match") {
 		t.Fatalf("got %+v, want archive-name failure", got)
 	}
-	assertExists(t, cachedArchivePath(tc.Required), false)
+	assertExists(t, cachePathOf(t, tc.Required), false)
 }
 
 // Users who ran v0.12.0 have the Windows-hosted tree on disk; --fix must
@@ -243,7 +261,74 @@ func TestInstallUnixCrossCompileToolchain_LeavesUnrecognizedDirectoryAlone(t *te
 		t.Fatalf("got %+v, want refusal to replace an unrecognized directory", got)
 	}
 	assertExists(t, filepath.Join(target, "mine.txt"), true)
-	assertExists(t, cachedArchivePath(tc.Required), false) // refused before downloading
+	assertExists(t, cachePathOf(t, tc.Required), false) // refused before downloading
+}
+
+// The cached archive is extracted into the engine tree with executable bits,
+// so it must live where no other local user can plant one (shared /tmp is not).
+func TestCachedArchivePath_PrivatePerUserDirectory(t *testing.T) {
+	isolateUserCache(t)
+	cache := os.Getenv("XDG_CACHE_HOME")
+
+	got, err := cachedArchivePath(&toolchain.ToolchainSpec{SDKVersion: "v26"})
+	if err != nil {
+		t.Fatalf("cachedArchivePath() error: %v", err)
+	}
+	if !strings.HasPrefix(got, cache) {
+		t.Errorf("cachedArchivePath() = %q, want it under the user cache %q", got, cache)
+	}
+	info, err := os.Stat(filepath.Dir(got))
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("cache dir mode = %v, %v; want 0700", info, err)
+	}
+}
+
+func TestCachedArchivePath_RefusesSharedDirectory(t *testing.T) {
+	isolateUserCache(t)
+	shared := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "ludus", "toolchain")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(shared); err != nil || info.Mode().Perm()&0o077 == 0 {
+		t.Skip("umask hides the group/other bits this test needs")
+	}
+
+	_, err := cachedArchivePath(&toolchain.ToolchainSpec{SDKVersion: "v26"})
+	if err == nil || !strings.Contains(err.Error(), "accessible to other users") || !strings.Contains(err.Error(), "chmod 700") {
+		t.Errorf("cachedArchivePath() error = %v, want a shared-directory refusal with the chmod hint", err)
+	}
+}
+
+func TestCachedArchivePath_NoUserCacheDirectory(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+
+	if _, err := cachedArchivePath(&toolchain.ToolchainSpec{SDKVersion: "v26"}); err == nil || !strings.Contains(err.Error(), "cache directory") {
+		t.Errorf("cachedArchivePath() error = %v, want a cache-directory error", err)
+	}
+}
+
+// A symlink planted at the cache path must be replaced by a real download,
+// never followed or extracted.
+func TestInstallUnixCrossCompileToolchain_IgnoresSymlinkedCacheEntry(t *testing.T) {
+	root := t.TempDir()
+	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+archiveName())
+	decoy := filepath.Join(t.TempDir(), "decoy.tar.gz")
+	if err := os.WriteFile(decoy, []byte("decoy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cached := cachePathOf(t, tc.Required)
+	if err := os.Symlink(decoy, cached); err != nil {
+		t.Fatal(err)
+	}
+
+	got := installUnixCrossCompileToolchain(root, tc)
+	if !got.Passed {
+		t.Fatalf("got %+v, want the planted link ignored and a fresh download used", got)
+	}
+	if data, err := os.ReadFile(decoy); err != nil || string(data) != "decoy" {
+		t.Errorf("decoy = %q, %v; want it untouched", data, err)
+	}
 }
 
 func TestExtractTarGz_RejectsUnsafeEntries(t *testing.T) {

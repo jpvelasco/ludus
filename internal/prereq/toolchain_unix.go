@@ -59,13 +59,39 @@ func toolchainFailure(format string, args ...any) CheckResult {
 	return CheckResult{Name: "Toolchain", Passed: false, Message: fmt.Sprintf(format, args...)}
 }
 
-func cachedArchivePath(spec *toolchain.ToolchainSpec) string {
-	return filepath.Join(os.TempDir(), fmt.Sprintf("ludus-toolchain-%s.tar.gz", spec.SDKVersion))
+// cachedArchivePath is where the downloaded archive is kept: a private
+// per-user directory, never the shared temp dir. The archive is extracted into
+// the engine tree with executable bits, so a file another local user could
+// plant at a predictable /tmp path would run as the compiler.
+func cachedArchivePath(spec *toolchain.ToolchainSpec) (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("locating user cache directory: %w", err)
+	}
+	dir := filepath.Join(base, "ludus", "toolchain")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// MkdirAll leaves an existing directory's mode alone, so check it rather
+	// than trust it: another user could plant an archive in a shared one.
+	info, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s is accessible to other users; run 'chmod 700 %s' and retry", dir, dir)
+	}
+	return filepath.Join(dir, fmt.Sprintf("toolchain-%s.tar.gz", spec.SDKVersion)), nil
 }
 
 func ensureToolchainArchive(spec *toolchain.ToolchainSpec) (string, error) {
-	archivePath := cachedArchivePath(spec)
-	if _, err := os.Stat(archivePath); err == nil {
+	archivePath, err := cachedArchivePath(spec)
+	if err != nil {
+		return "", err
+	}
+	// Reuse only a regular file; a link or anything else is replaced by the
+	// download below (the rename swaps the entry, it never follows it).
+	if info, err := os.Lstat(archivePath); err == nil && info.Mode().IsRegular() {
 		fmt.Printf("Using cached toolchain archive: %s\n", archivePath)
 		return archivePath, nil
 	}
