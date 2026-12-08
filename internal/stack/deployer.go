@@ -72,7 +72,7 @@ type cfnAPI interface {
 type StackDeployer struct {
 	opts         StackOptions
 	cfnClient    cfnAPI
-	glClient     *gamelift.Client
+	glClient     glsession.API
 	outputWriter io.Writer
 }
 

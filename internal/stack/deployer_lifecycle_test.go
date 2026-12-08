@@ -11,6 +11,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
+	"github.com/aws/aws-sdk-go-v2/service/gamelift"
+	gltypes "github.com/aws/aws-sdk-go-v2/service/gamelift/types"
 )
 
 // fakeCFN scripts the CloudFormation calls the deployer makes. describe is
@@ -20,6 +22,7 @@ type fakeCFN struct {
 	events    []cftypes.StackEvent
 	eventsErr error
 	updateErr error
+	deleteErr error
 
 	describeCalls, createCalls, updateCalls int
 }
@@ -44,7 +47,7 @@ func (f *fakeCFN) UpdateStack(context.Context, *cloudformation.UpdateStackInput,
 }
 
 func (f *fakeCFN) DeleteStack(context.Context, *cloudformation.DeleteStackInput, ...func(*cloudformation.Options)) (*cloudformation.DeleteStackOutput, error) {
-	return &cloudformation.DeleteStackOutput{}, nil
+	return &cloudformation.DeleteStackOutput{}, f.deleteErr
 }
 
 // testCtx bounds a test so a regression back to polling a terminal stack
@@ -262,5 +265,134 @@ func TestDeploy_NoUpdatesNeeded(t *testing.T) {
 
 	if err != nil || !strings.Contains(out.String(), "already up to date") || got.Status != "CREATE_COMPLETE" {
 		t.Fatalf("Deploy() = %+v, %v, output %q; want the up-to-date short circuit", got, err, out)
+	}
+}
+
+func TestDestroy(t *testing.T) {
+	tests := []struct {
+		name      string
+		deleteErr error
+		describe  func(int) (*cloudformation.DescribeStacksOutput, error)
+		wantErr   string
+		wantOut   string
+	}{
+		{
+			name:     "deleted once the stack is gone",
+			describe: func(int) (*cloudformation.DescribeStacksOutput, error) { return nil, errNoStack },
+			wantOut:  "Stack deleted.",
+		},
+		{
+			name: "deleted once the stack reports DELETE_COMPLETE",
+			describe: func(int) (*cloudformation.DescribeStacksOutput, error) {
+				return stackWithStatus(cftypes.StackStatusDeleteComplete)
+			},
+			wantOut: "Stack deleted.",
+		},
+		{
+			name:      "stack already absent",
+			deleteErr: errNoStack,
+			describe:  func(int) (*cloudformation.DescribeStacksOutput, error) { return nil, errNoStack },
+			wantOut:   "Stack not found, skipping.",
+		},
+		{
+			name:      "delete call rejected",
+			deleteErr: errors.New("AccessDenied: cloudformation:DeleteStack"),
+			describe:  func(int) (*cloudformation.DescribeStacksOutput, error) { return nil, errNoStack },
+			wantErr:   "deleting stack",
+		},
+		{
+			name: "delete failure surfaces the reason",
+			describe: func(int) (*cloudformation.DescribeStacksOutput, error) {
+				return stackWithStatus(cftypes.StackStatusDeleteFailed)
+			},
+			wantErr: "stack deletion failed",
+		},
+		{
+			name:     "poll failure other than not-found",
+			describe: func(int) (*cloudformation.DescribeStacksOutput, error) { return nil, errors.New("throttled") },
+			wantErr:  "polling stack deletion",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, out := newTestDeployer(&fakeCFN{describe: tt.describe, deleteErr: tt.deleteErr})
+
+			err := d.Destroy(testCtx(t))
+
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("Destroy() error = %v, want nil", err)
+			}
+			if tt.wantErr != "" {
+				assertErrContains(t, err, tt.wantErr)
+			}
+			if !strings.Contains(out.String(), tt.wantOut) {
+				t.Errorf("output %q missing %q", out, tt.wantOut)
+			}
+		})
+	}
+}
+
+func TestGetFleetID(t *testing.T) {
+	noOutputs := func(int) (*cloudformation.DescribeStacksOutput, error) {
+		return &cloudformation.DescribeStacksOutput{Stacks: []cftypes.Stack{{StackStatus: cftypes.StackStatusCreateComplete}}}, nil
+	}
+	tests := []struct {
+		name     string
+		describe func(int) (*cloudformation.DescribeStacksOutput, error)
+		want     string
+		wantErr  string
+	}{
+		{"fleet id from outputs", func(int) (*cloudformation.DescribeStacksOutput, error) {
+			return stackWithStatus(cftypes.StackStatusCreateComplete)
+		}, "fleet-1", ""},
+		{"stack without a fleet output", noOutputs, "", "FleetId not found"},
+		{"describe failure", func(int) (*cloudformation.DescribeStacksOutput, error) { return nil, errNoStack }, "", "does not exist"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, _ := newTestDeployer(&fakeCFN{describe: tt.describe})
+
+			got, err := d.GetFleetID(testCtx(t))
+
+			if tt.wantErr != "" {
+				assertErrContains(t, err, tt.wantErr)
+			} else if err != nil {
+				t.Fatalf("GetFleetID() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("GetFleetID() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// fakeGameLift records the session calls the stack deployer forwards.
+type fakeGameLift struct{ fleetID, sessionID string }
+
+func (f *fakeGameLift) CreateGameSession(_ context.Context, in *gamelift.CreateGameSessionInput, _ ...func(*gamelift.Options)) (*gamelift.CreateGameSessionOutput, error) {
+	f.fleetID = aws.ToString(in.FleetId)
+	return &gamelift.CreateGameSessionOutput{GameSession: &gltypes.GameSession{
+		GameSessionId: aws.String("gs-1"), IpAddress: aws.String("203.0.113.7"), Port: aws.Int32(7777),
+	}}, nil
+}
+
+func (f *fakeGameLift) DescribeGameSessions(_ context.Context, in *gamelift.DescribeGameSessionsInput, _ ...func(*gamelift.Options)) (*gamelift.DescribeGameSessionsOutput, error) {
+	f.sessionID = aws.ToString(in.GameSessionId)
+	return &gamelift.DescribeGameSessionsOutput{GameSessions: []gltypes.GameSession{{Status: gltypes.GameSessionStatusActive}}}, nil
+}
+
+func TestGameSessionDelegation(t *testing.T) {
+	gl := &fakeGameLift{}
+	d, _ := newTestDeployer(&fakeCFN{})
+	d.glClient = gl
+
+	info, err := d.CreateGameSession(testCtx(t), "fleet-1", 4)
+	if err != nil || info.SessionID != "gs-1" || info.Port != 7777 || gl.fleetID != "fleet-1" {
+		t.Errorf("CreateGameSession() = %+v, %v (fleet %q); want gs-1 on fleet-1", info, err, gl.fleetID)
+	}
+
+	status, err := d.DescribeGameSession(testCtx(t), "gs-1")
+	if err != nil || status != "ACTIVE" || gl.sessionID != "gs-1" {
+		t.Errorf("DescribeGameSession() = %q, %v (session %q); want ACTIVE for gs-1", status, err, gl.sessionID)
 	}
 }
