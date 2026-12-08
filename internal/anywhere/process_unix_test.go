@@ -3,7 +3,9 @@
 package anywhere
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,5 +71,32 @@ func TestLaunchProcess_ImmediateExitQuotesLogTail(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q missing %q", err, want)
 		}
+	}
+}
+
+func TestKillProcess(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+
+	if err := killProcess(cmd.Process, pid); err != nil {
+		t.Fatalf("killProcess() = %v, want the process killed", err)
+	}
+	_ = cmd.Wait()
+
+	// A process that already exited is not an error: the goal is reached.
+	if err := killProcess(cmd.Process, pid); err != nil {
+		t.Errorf("killProcess() on an exited process = %v, want nil", err)
+	}
+}
+
+func TestProcessAlreadyFinished(t *testing.T) {
+	if !processAlreadyFinished(os.ErrProcessDone) {
+		t.Error("processAlreadyFinished(os.ErrProcessDone) = false, want true")
+	}
+	if processAlreadyFinished(errors.New("operation not permitted")) {
+		t.Error("processAlreadyFinished(other) = true, want false")
 	}
 }
