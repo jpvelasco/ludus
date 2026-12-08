@@ -2,6 +2,7 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -31,7 +32,7 @@ func (d *StackDeployer) createStack(ctx context.Context, templateBody string, pa
 		StackID:   aws.ToString(out.StackId),
 	}
 
-	status, err := d.pollStack(ctx, "CREATE_COMPLETE", "CREATE_FAILED", "ROLLBACK_COMPLETE")
+	status, err := d.pollStack(ctx, "CREATE_COMPLETE")
 	if err != nil {
 		result.Status = status
 		return result, err
@@ -69,7 +70,7 @@ func (d *StackDeployer) updateStack(ctx context.Context, templateBody string, pa
 		StackName: d.opts.StackName,
 	}
 
-	status, err := d.pollStack(ctx, "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE", "UPDATE_FAILED")
+	status, err := d.pollStack(ctx, "UPDATE_COMPLETE")
 	if err != nil {
 		result.Status = status
 		return result, err
@@ -116,10 +117,10 @@ func (d *StackDeployer) pollStackDeletion(ctx context.Context) (bool, error) {
 	return d.stackDeletionPollResult(status, aws.ToString(stack.StackStatusReason))
 }
 
-func (d *StackDeployer) pollStack(ctx context.Context, successStatus, failStatus, rollbackStatus string) (string, error) {
+func (d *StackDeployer) pollStack(ctx context.Context, successStatus string) (string, error) {
 	var lastStatus string
 	err := awsutil.Poll(ctx, pollInterval, maxPollWait, func() (bool, error) {
-		status, err := d.pollStackStatus(ctx, successStatus, failStatus, rollbackStatus)
+		status, err := d.pollStackStatus(ctx, successStatus)
 		lastStatus = status
 		if err != nil {
 			return false, err
@@ -129,7 +130,9 @@ func (d *StackDeployer) pollStack(ctx context.Context, successStatus, failStatus
 	return lastStatus, awsutil.WrapTimeout(err, "stack to reach "+successStatus)
 }
 
-func (d *StackDeployer) pollStackStatus(ctx context.Context, successStatus, failStatus, rollbackStatus string) (string, error) {
+// pollStackStatus reports the stack's current status and fails on any failed
+// terminal one, naming the first failed resource when the events show it.
+func (d *StackDeployer) pollStackStatus(ctx context.Context, successStatus string) (string, error) {
 	stack, err := d.describeStack(ctx)
 	if err != nil {
 		return "", fmt.Errorf("polling stack status: %w", err)
@@ -137,12 +140,25 @@ func (d *StackDeployer) pollStackStatus(ctx context.Context, successStatus, fail
 
 	status := string(stack.StackStatus)
 	fmt.Fprintf(d.output(), "  Stack status: %s\n", status)
-	if status == successStatus {
-		return status, nil
-	}
-	if status == failStatus || status == rollbackStatus {
-		reason := aws.ToString(stack.StackStatusReason)
-		return status, fmt.Errorf("stack operation failed (%s): %s", status, reason)
+	if status != successStatus && isFailedTerminal(status) {
+		msg := fmt.Sprintf("stack operation failed (%s): %s", status, aws.ToString(stack.StackStatusReason))
+		if detail := d.failureDetail(ctx); detail != "" {
+			msg += "; first failed resource: " + detail
+		}
+		return status, errors.New(msg)
 	}
 	return status, nil
+}
+
+// failureDetail returns the root-cause resource failure from the stack events.
+// It is best effort: a denied or failed lookup yields "" so the stack status
+// error still surfaces.
+func (d *StackDeployer) failureDetail(ctx context.Context) string {
+	out, err := d.cfnClient.DescribeStackEvents(ctx, &cloudformation.DescribeStackEventsInput{
+		StackName: aws.String(d.opts.StackName),
+	})
+	if err != nil {
+		return ""
+	}
+	return firstFailure(out.StackEvents)
 }

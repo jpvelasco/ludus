@@ -57,11 +57,22 @@ type StackStatus struct {
 	Outputs   map[string]string
 }
 
+// cfnAPI is the subset of the CloudFormation client the deployer uses.
+// Injecting an interface lets tests script stack lifecycles;
+// *cloudformation.Client satisfies it.
+type cfnAPI interface {
+	DescribeStacks(context.Context, *cloudformation.DescribeStacksInput, ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error)
+	DescribeStackEvents(context.Context, *cloudformation.DescribeStackEventsInput, ...func(*cloudformation.Options)) (*cloudformation.DescribeStackEventsOutput, error)
+	CreateStack(context.Context, *cloudformation.CreateStackInput, ...func(*cloudformation.Options)) (*cloudformation.CreateStackOutput, error)
+	UpdateStack(context.Context, *cloudformation.UpdateStackInput, ...func(*cloudformation.Options)) (*cloudformation.UpdateStackOutput, error)
+	DeleteStack(context.Context, *cloudformation.DeleteStackInput, ...func(*cloudformation.Options)) (*cloudformation.DeleteStackOutput, error)
+}
+
 // StackDeployer manages CloudFormation stack lifecycle for GameLift resources.
 type StackDeployer struct {
 	opts         StackOptions
-	cfnClient    *cloudformation.Client
-	glClient     *gamelift.Client
+	cfnClient    cfnAPI
+	glClient     glsession.API
 	outputWriter io.Writer
 }
 
@@ -108,11 +119,16 @@ func (d *StackDeployer) Deploy(ctx context.Context) (*StackResult, error) {
 	}
 
 	existing, err := d.describeStack(ctx)
-	if err == nil && existing != nil {
+	switch {
+	case err == nil && cannotUpdate(string(existing.StackStatus)):
+		return nil, stuckStackError(d.opts.StackName, string(existing.StackStatus))
+	case err == nil:
 		return d.updateStack(ctx, templateBody, params, stackTags)
+	case isStackNotFound(err):
+		return d.createStack(ctx, templateBody, params, stackTags)
+	default:
+		return nil, fmt.Errorf("checking for an existing stack: %w", err)
 	}
-
-	return d.createStack(ctx, templateBody, params, stackTags)
 }
 
 // Status returns the current status of the CloudFormation stack.
