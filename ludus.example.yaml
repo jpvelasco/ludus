@@ -116,7 +116,9 @@ gamelift:
 #   locationName: "custom-ludus-dev"
 #   # Local IP address (leave empty to auto-detect)
 #   ipAddress: ""
-#   # AWS profile for the wrapper's credential provider
+#   # AWS profile for the wrapper's credential provider. It must be defined in
+#   # ~/.aws/config or ~/.aws/credentials; on an EC2 instance-role host add a
+#   # credential-less "[default]" section with a region.
 #   awsProfile: "default"
 
 aws:

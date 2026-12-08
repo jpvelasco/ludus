@@ -812,7 +812,7 @@ Use `--ip` to override the auto-detected local IP address. Configure defaults in
 anywhere:
   locationName: "custom-ludus-dev"  # Custom location name (must start with "custom-")
   ipAddress: ""                     # Leave empty to auto-detect
-  awsProfile: "default"            # AWS profile for wrapper credentials
+  awsProfile: "default"            # AWS profile for wrapper credentials; must exist in ~/.aws/config or ~/.aws/credentials (instance-role hosts: add an empty [default] with a region)
 ```
 
 **`locationName` and the `custom-` prefix.** GameLift requires custom location names to start with `custom-`. Ludus normalizes `anywhere.locationName` before every GameLift call (create location, create fleet, register compute) and persists the **normalized** name in `.ludus/state.json`. Setting `ludus-dev` is equivalent to `custom-ludus-dev`; setting `custom-ludus-dev` is left unchanged. Use the same configured value on later `deploy anywhere` / `deploy destroy --target anywhere` runs — do not invent a second name without the prefix.
