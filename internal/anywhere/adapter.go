@@ -84,10 +84,7 @@ func (a *TargetAdapter) createResources(ctx context.Context) (*anywhereResources
 		return nil, err
 	}
 
-	// Resolve and validate the packaged server executable before creating any
-	// cloud resources: a config pointing at a nonexistent binary cannot start,
-	// and failing here leaves nothing to roll back (#744).
-	executable, err := d.resolveServerExecutablePath()
+	executable, err := a.preflight()
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +135,23 @@ func (a *TargetAdapter) createResources(ctx context.Context) (*anywhereResources
 		pid:              pid,
 		wrapperConfigDir: configDir,
 	}, nil
+}
+
+// preflight validates everything that can be checked locally before any cloud
+// resource is created, so a failure here leaves nothing to roll back. It
+// returns the packaged server executable path. The executable must exist (a
+// config pointing at a missing binary cannot start, #744) and the wrapper's
+// AWS profile must be defined (a missing one makes the wrapper exit at start,
+// #859).
+func (a *TargetAdapter) preflight() (string, error) {
+	executable, err := a.deployer.resolveServerExecutablePath()
+	if err != nil {
+		return "", err
+	}
+	if err := checkWrapperProfile(a.deployer.opts.AWSProfile, a.deployer.opts.Region); err != nil {
+		return "", err
+	}
+	return executable, nil
 }
 
 // reportKeptRuntimeDir tells the user where a failed launch left its config
