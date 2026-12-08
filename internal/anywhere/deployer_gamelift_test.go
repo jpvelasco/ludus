@@ -111,7 +111,7 @@ func TestRollbackPartialResources_SurfacesTeardownError(t *testing.T) {
 	d := newTestDeployer(fake, DeployOptions{LocationName: "custom-loc"})
 	a := NewTargetAdapter(d)
 
-	a.rollbackPartialResources(context.Background(), "fleet-1", "compute-1", true, "")
+	a.rollbackPartialResources(context.Background(), "fleet-1", "compute-1", true)
 
 	if !fake.deletedFleet {
 		t.Error("rollback should still attempt fleet deletion")

@@ -109,16 +109,19 @@ func (a *TargetAdapter) createResources(ctx context.Context) (*anywhereResources
 	if err != nil {
 		// A failure after location creation must not orphan the location or
 		// fleet: no state has been saved yet, so deploy destroy could not
-		// find them (#719). Nothing was launched yet, so there is no runtime
-		// directory of this attempt to clean.
-		a.rollbackPartialResources(ctx, fleetID, computeName, locationCreated, "")
+		// find them (#719).
+		a.rollbackPartialResources(ctx, fleetID, computeName, locationCreated)
 		return nil, err
 	}
 
 	fmt.Fprintln(a.deployer.output(), "Launching game server...")
 	pid, configDir, err := d.LaunchServer(ctx, wrapperBinary, executable, fleetARN, locationARN, ipAddress)
 	if err != nil {
-		a.rollbackPartialResources(ctx, fleetID, computeName, locationCreated, configDir)
+		// The runtime directory is left in place: its server.log holds the
+		// cause the error points to, and rolling it back with the cloud
+		// resources would delete the evidence (#860).
+		a.rollbackPartialResources(ctx, fleetID, computeName, locationCreated)
+		a.reportKeptRuntimeDir(configDir)
 		return nil, fmt.Errorf("launching server: %w", err)
 	}
 	if pid > 0 {
@@ -137,22 +140,30 @@ func (a *TargetAdapter) createResources(ctx context.Context) (*anywhereResources
 	}, nil
 }
 
+// reportKeptRuntimeDir tells the user where a failed launch left its config
+// and log, which rollback deliberately does not delete (#860).
+func (a *TargetAdapter) reportKeptRuntimeDir(configDir string) {
+	if configDir != "" {
+		fmt.Fprintf(a.deployer.output(), "Kept %s (config.yaml, server.log) for diagnosis; delete it when done.\n", configDir)
+	}
+}
+
 // rollbackPartialResources tears down resources created before a failed
 // compute registration or LaunchServer, so a failed deploy does not orphan
 // GameLift resources (no state has been saved yet, so `deploy destroy` could
 // not find them). The location is only deleted when this attempt created it —
 // CreateLocation reuses a pre-existing location on conflict, and we must not
 // delete one we did not own — and it is named exactly as GameLift requires
-// it: the normalized custom- name CreateLocation created (#719). configDir is
-// this attempt's runtime directory when the launch step was reached, so the
-// cleanup only removes what this attempt wrote.
-func (a *TargetAdapter) rollbackPartialResources(ctx context.Context, fleetID, computeName string, locationCreated bool, configDir string) {
+// it: the normalized custom- name CreateLocation created (#719). It never
+// removes a runtime directory: a failed launch's server.log is the evidence
+// the user needs (#860).
+func (a *TargetAdapter) rollbackPartialResources(ctx context.Context, fleetID, computeName string, locationCreated bool) {
 	fmt.Fprintln(a.deployer.output(), "Deployment failed; rolling back Anywhere resources...")
 	rollbackLocation := ""
 	if locationCreated {
 		rollbackLocation = a.deployer.opts.gameLiftLocationName()
 	}
-	if derr := a.deployer.Destroy(ctx, fleetID, computeName, rollbackLocation, 0, configDir); derr != nil {
+	if derr := a.deployer.Destroy(ctx, fleetID, computeName, rollbackLocation, 0, ""); derr != nil {
 		fmt.Fprintf(a.deployer.output(), "Warning: rollback incomplete: %v\n", derr)
 	}
 }

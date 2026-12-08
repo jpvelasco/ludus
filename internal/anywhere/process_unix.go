@@ -65,7 +65,8 @@ func launchProcess(binary, workDir, configPath string) (int, error) {
 	select {
 	case <-exited:
 		return pid, fmt.Errorf("wrapper process exited immediately after start "+
-			"(PID %d); see %s for the cause (e.g. missing game-server binary or bad config)", pid, logPath)
+			"(PID %d); see %s for the cause (e.g. missing game-server binary or bad config)%s",
+			pid, logPath, logTailSuffix(logPath))
 	case <-time.After(launchLivenessWait):
 		return pid, nil
 	}

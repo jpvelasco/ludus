@@ -3,8 +3,11 @@
 package anywhere
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +53,50 @@ func TestLaunchProcess_StaysAliveSucceeds(t *testing.T) {
 	// Clean up the detached process.
 	if err := StopServer(pid); err != nil {
 		t.Logf("cleanup StopServer(%d): %v", pid, err)
+	}
+}
+
+// An immediately-exiting wrapper's own error is the cause the user needs; the
+// launch error quotes it so it is visible even after rollback (#860).
+func TestLaunchProcess_ImmediateExitQuotesLogTail(t *testing.T) {
+	bin := writeScript(t, `echo "failed to get shared config profile, default" >&2; exit 1`)
+	workDir := t.TempDir()
+
+	_, err := launchProcess(bin, workDir, "/nonexistent/config.yaml")
+
+	if err == nil {
+		t.Fatal("launchProcess: expected an error for an immediately-exiting wrapper")
+	}
+	for _, want := range []string{"server.log", "failed to get shared config profile, default"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err, want)
+		}
+	}
+}
+
+func TestKillProcess(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+
+	if err := killProcess(cmd.Process, pid); err != nil {
+		t.Fatalf("killProcess() = %v, want the process killed", err)
+	}
+	_ = cmd.Wait()
+
+	// A process that already exited is not an error: the goal is reached.
+	if err := killProcess(cmd.Process, pid); err != nil {
+		t.Errorf("killProcess() on an exited process = %v, want nil", err)
+	}
+}
+
+func TestProcessAlreadyFinished(t *testing.T) {
+	if !processAlreadyFinished(os.ErrProcessDone) {
+		t.Error("processAlreadyFinished(os.ErrProcessDone) = false, want true")
+	}
+	if processAlreadyFinished(errors.New("operation not permitted")) {
+		t.Error("processAlreadyFinished(other) = true, want false")
 	}
 }
