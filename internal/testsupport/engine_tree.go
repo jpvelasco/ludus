@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jpvelasco/ludus/internal/toolchain"
 )
 
 // TreeOption configures FakeEngineTree behavior.
@@ -102,7 +104,9 @@ func createTreeBuildVersion(t *testing.T, root string, cfg *treeConfig) {
 	}
 }
 
-// createTreeToolchain creates the Linux toolchain marker directory if requested.
+// createTreeToolchain creates a usable Linux toolchain directory if requested:
+// an ELF-headed clang++ stub, which is what toolchain.VerifyLinuxToolchain
+// accepts (a bare directory is not a usable toolchain, #858).
 func createTreeToolchain(t *testing.T, root string, cfg *treeConfig) {
 	t.Helper()
 
@@ -110,8 +114,11 @@ func createTreeToolchain(t *testing.T, root string, cfg *treeConfig) {
 		return
 	}
 
-	toolchainDir := filepath.Join(root, "Engine", "Extras", "ThirdPartyNotUE", "SDKs", "HostLinux", "Linux_x64", cfg.linuxToolchain)
-	if err := os.MkdirAll(toolchainDir, 0o755); err != nil {
+	compilerDir := filepath.Join(toolchain.LinuxSDKDir(root), cfg.linuxToolchain, toolchain.LinuxHostArchDir, "bin")
+	if err := os.MkdirAll(compilerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(compilerDir, "clang++"), []byte("\x7fELF-stub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

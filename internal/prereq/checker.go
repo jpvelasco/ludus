@@ -355,8 +355,8 @@ func (c *Checker) checkToolchain() CheckResult {
 
 // toolchainNotFoundResult builds the CheckResult for a known-but-missing
 // toolchain. With --fix it downloads and installs the Epic cross-compile
-// toolchain (Windows runs the NSIS installer; Unix/macOS extract the same
-// archive with 7z). Without --fix, Windows warns and Unix/macOS fail hard
+// toolchain (Windows runs the NSIS installer; Unix/macOS extract Epic's
+// Linux-hosted tar.gz). Without --fix, Windows warns and Unix/macOS fail hard
 // so a missing Linux host toolchain is not silently skipped.
 func (c *Checker) toolchainNotFoundResult(tc toolchain.CheckResult) CheckResult {
 	if c.Fix {
