@@ -18,11 +18,15 @@ type BuildVersion struct {
 
 // ToolchainSpec describes the required toolchain for an engine version.
 type ToolchainSpec struct {
-	SDKVersion     string // e.g. "v25"
-	ClangMajor     int    // e.g. 18
-	DirPrefix      string // e.g. "v25_clang-18" — used for directory matching
-	InstallerURL   string // Windows cross-compile toolchain installer URL
-	SignerIdentity string // Expected Authenticode publisher for the Windows installer
+	SDKVersion   string // e.g. "v25"
+	ClangMajor   int    // e.g. 18
+	DirPrefix    string // e.g. "v25_clang-18" — used for directory matching
+	InstallerURL string // Windows cross-compile toolchain installer URL
+	// LinuxArchiveURL is the Linux-hosted toolchain Epic's SetupToolchain.sh
+	// installs. InstallerURL holds Windows binaries and must never be
+	// extracted into a Linux host's SDK tree (#858).
+	LinuxArchiveURL string
+	SignerIdentity  string // Expected Authenticode publisher for the Windows installer
 }
 
 // CheckResult holds the outcome of a toolchain check.
@@ -47,13 +51,15 @@ var v26Toolchain = ToolchainSpec{
 	DirPrefix:      "v26_clang-20",
 	InstallerURL:   "https://cdn.unrealengine.com/CrossToolchain_Linux/v26_clang-20.1.8-rockylinux8.exe",
 	SignerIdentity: epicGamesSignerIdentity,
+
+	LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v26_clang-20.1.8-rockylinux8.tar.gz",
 }
 
 // toolchainMap maps engine major.minor versions to their required toolchain.
 var toolchainMap = map[string]ToolchainSpec{
-	"5.4": {SDKVersion: "v22", ClangMajor: 16, DirPrefix: "v22_clang-16", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v22_clang-16.0.6-centos7.exe", SignerIdentity: epicGamesSignerIdentity},
-	"5.5": {SDKVersion: "v23", ClangMajor: 18, DirPrefix: "v23_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v23_clang-18.1.0-rockylinux8.exe", SignerIdentity: epicGamesSignerIdentity},
-	"5.6": {SDKVersion: "v25", ClangMajor: 18, DirPrefix: "v25_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v25_clang-18.1.0-rockylinux8.exe", SignerIdentity: epicGamesSignerIdentity},
+	"5.4": {SDKVersion: "v22", ClangMajor: 16, DirPrefix: "v22_clang-16", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v22_clang-16.0.6-centos7.exe", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v22_clang-16.0.6-centos7.tar.gz", SignerIdentity: epicGamesSignerIdentity},
+	"5.5": {SDKVersion: "v23", ClangMajor: 18, DirPrefix: "v23_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v23_clang-18.1.0-rockylinux8.exe", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v23_clang-18.1.0-rockylinux8.tar.gz", SignerIdentity: epicGamesSignerIdentity},
+	"5.6": {SDKVersion: "v25", ClangMajor: 18, DirPrefix: "v25_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v25_clang-18.1.0-rockylinux8.exe", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v25_clang-18.1.0-rockylinux8.tar.gz", SignerIdentity: epicGamesSignerIdentity},
 	"5.7": v26Toolchain,
 	"5.8": v26Toolchain,
 }
@@ -144,14 +150,21 @@ func CheckToolchain(engineSourcePath, configVersion string) CheckResult {
 func checkToolchainLinux(engineSourcePath string, result CheckResult) CheckResult {
 	spec := result.Required
 
-	// Primary location: engine bundled SDK
-	sdkDir := filepath.Join(engineSourcePath, "Engine", "Extras", "ThirdPartyNotUE", "SDKs", "HostLinux", "Linux_x64")
-	if found, path := findToolchainDir(sdkDir, spec.DirPrefix); found {
-		result.Found = true
-		result.FoundPath = path
-		result.Message = fmt.Sprintf("toolchain %s found at %s (engine %s from %s)",
-			spec.DirPrefix, path, result.EngineVersion, result.VersionSource)
-		return result
+	// Primary location: engine bundled SDK. A directory with the right name
+	// is not enough (#858): Epic's SetupToolchain.sh skips installing when it
+	// exists, so a Windows-hosted or partial tree would break every build.
+	var unusable string
+	if found, path := findToolchainDir(LinuxSDKDir(engineSourcePath), spec.DirPrefix); found {
+		err := VerifyLinuxToolchain(path)
+		if err == nil {
+			result.Found = true
+			result.FoundPath = path
+			result.Message = fmt.Sprintf("toolchain %s found at %s (engine %s from %s)",
+				spec.DirPrefix, path, result.EngineVersion, result.VersionSource)
+			return result
+		}
+		unusable = fmt.Sprintf("toolchain %s at %s is not usable: %v; delete that directory and re-run 'ludus init --fix'",
+			spec.DirPrefix, path, err)
 	}
 
 	// Fallback: LINUX_MULTIARCH_ROOT
@@ -165,6 +178,10 @@ func checkToolchainLinux(engineSourcePath string, result CheckResult) CheckResul
 		}
 	}
 
+	if unusable != "" {
+		result.Message = unusable
+		return result
+	}
 	result.Message = fmt.Sprintf("toolchain %s not found for engine %s; run Setup.sh or see Epic docs",
 		spec.DirPrefix, result.EngineVersion)
 	return result
@@ -248,7 +265,6 @@ func LinuxToolchainPath(engineSourcePath, version string) (string, bool) {
 	if spec == nil {
 		return "", false
 	}
-	sdkDir := filepath.Join(engineSourcePath, "Engine", "Extras", "ThirdPartyNotUE", "SDKs", "HostLinux", "Linux_x64")
-	found, path := findToolchainDir(sdkDir, spec.DirPrefix)
+	found, path := findToolchainDir(LinuxSDKDir(engineSourcePath), spec.DirPrefix)
 	return path, found
 }

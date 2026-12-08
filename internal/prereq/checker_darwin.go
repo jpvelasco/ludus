@@ -83,9 +83,8 @@ func (c *Checker) checkXcode() CheckResult {
 	}
 }
 
-// fixCrossCompileToolchain downloads Epic's NSIS toolchain installer and
-// extracts it with 7z into the engine HostLinux SDK tree. The .exe is a
-// 7z-readable archive; no NSIS execution is needed on macOS.
+// fixCrossCompileToolchain downloads Epic's Linux-hosted toolchain archive and
+// extracts it into the engine HostLinux SDK tree; no external extractor is needed.
 func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult {
 	return installUnixCrossCompileToolchain(c.EngineSourcePath, tc)
 }

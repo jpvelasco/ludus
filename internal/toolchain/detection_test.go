@@ -177,9 +177,7 @@ func TestCheckToolchain(t *testing.T) {
 		writeBuildVersion(t, dir, 5, 6, 1)
 
 		sdkDir := createSDKDir(t, dir)
-		if err := os.Mkdir(filepath.Join(sdkDir, "v25_clang-18.1.0-rockylinux8"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		writeLinuxToolchain(t, filepath.Join(sdkDir, "v25_clang-18.1.0-rockylinux8"))
 
 		// On Windows, CheckToolchain only checks LINUX_MULTIARCH_ROOT, not the
 		// engine SDK dir. Point the env var at the SDK dir so the test works
