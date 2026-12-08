@@ -1,6 +1,7 @@
 package anywhere
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -419,7 +420,7 @@ func TestRollbackPreservesOtherRuntimeDirs(t *testing.T) {
 	t.Cleanup(func() { state.SetProfile("") })
 	fake := &fakeGameLift{}
 	a := newRegressionDeployer(t, fake, DeployOptions{ProjectName: "Lyra", LocationName: "custom-loc"})
-	a.rollbackPartialResources(context.Background(), "fleet-1", "compute-1", true, "")
+	a.rollbackPartialResources(context.Background(), "fleet-1", "compute-1", true)
 
 	if _, err := os.Stat(otherDir); err != nil {
 		t.Errorf("rollback must not touch another profile's runtime dir: %v", err)
@@ -480,5 +481,50 @@ func assertAnywhereState(t *testing.T, res *anywhereResources) {
 	}
 	if st.Deploy == nil || st.Deploy.TargetName != "anywhere" {
 		t.Errorf("deploy state = %+v, want targetName anywhere", st.Deploy)
+	}
+}
+
+// TestCreateResourcesKeepsRuntimeDirWhenLaunchFails pins #860: the rollback
+// after a failed launch removes the cloud resources but leaves the runtime
+// directory, whose server.log holds the cause the error message points to.
+func TestCreateResourcesKeepsRuntimeDirWhenLaunchFails(t *testing.T) {
+	stubWrapperBinary(t) // not a runnable executable, so the launch fails
+	fake := &fakeGameLift{}
+	deployer := NewDeployer(DeployOptions{
+		LocationName:   "ludus-dev",
+		IPAddress:      "127.0.0.1",
+		ServerBuildDir: stubServerBuild(t, hostExecutableName("LyraServer")),
+		ProjectName:    "Lyra",
+		ServerTarget:   "LyraServer",
+	}, aws.Config{}, runner.NewRunner(false, false))
+	deployer.glClient = fake
+	var out bytes.Buffer
+	a := NewTargetAdapter(deployer)
+	a.SetOutput(&out)
+
+	_, err := a.createResources(context.Background())
+
+	if err == nil || !strings.Contains(err.Error(), "launching server") {
+		t.Fatalf("createResources() error = %v, want a launch failure", err)
+	}
+	if !fake.deletedFleet || !fake.deletedLocation {
+		t.Errorf("rollback must still delete the fleet and location (fleet=%v location=%v)", fake.deletedFleet, fake.deletedLocation)
+	}
+	dir, dirErr := deployer.wrapperConfigDir()
+	if dirErr != nil {
+		t.Fatal(dirErr)
+	}
+	assertFilesExist(t, dir, wrapperConfigFileName, "server.log")
+	if !strings.Contains(out.String(), dir) {
+		t.Errorf("output %q should tell the user %s was kept", out.String(), dir)
+	}
+}
+
+func assertFilesExist(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s was removed: %v", name, err)
+		}
 	}
 }

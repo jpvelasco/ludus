@@ -53,7 +53,7 @@ func TestAdapterSetOutputRoutesRollbackNote(t *testing.T) {
 	var buf bytes.Buffer
 	a.SetOutput(&buf)
 
-	a.rollbackPartialResources(context.Background(), "fleet-123", "compute-abc", false, "")
+	a.rollbackPartialResources(context.Background(), "fleet-123", "compute-abc", false)
 
 	if !strings.Contains(buf.String(), "Deployment failed; rolling back Anywhere resources...") {
 		t.Errorf("routed output = %q, want the rollback note", buf.String())

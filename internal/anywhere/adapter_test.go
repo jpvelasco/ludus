@@ -59,7 +59,7 @@ func TestRollbackPartialResources(t *testing.T) {
 			d.glClient = fake
 			a := NewTargetAdapter(d)
 
-			a.rollbackPartialResources(context.Background(), "fleet-123", "compute-abc", tt.locationCreated, "")
+			a.rollbackPartialResources(context.Background(), "fleet-123", "compute-abc", tt.locationCreated)
 
 			if !fake.deletedFleet {
 				t.Error("rollback must delete the fleet")
