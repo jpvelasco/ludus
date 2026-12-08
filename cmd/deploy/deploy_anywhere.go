@@ -5,6 +5,7 @@ import (
 	"runtime"
 
 	"github.com/jpvelasco/ludus/cmd/globals"
+	"github.com/jpvelasco/ludus/internal/anywhere"
 	"github.com/jpvelasco/ludus/internal/config"
 	"github.com/jpvelasco/ludus/internal/deploy"
 	"github.com/jpvelasco/ludus/internal/diagnose"
@@ -62,7 +63,8 @@ func runAnywhere(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if dryRun("Dry run — would deploy to Anywhere (no AWS calls made).") {
+	if globals.DryRun {
+		previewAnywhere(target)
 		return nil
 	}
 
@@ -81,4 +83,37 @@ func runAnywhere(cmd *cobra.Command, args []string) error {
 	}
 	printNextStep()
 	return nil
+}
+
+// printAnywherePlan renders the resolved Anywhere deploy under --dry-run so
+// the location, fleet, compute, and credentials can be reviewed before any
+// AWS resource is created.
+func printAnywherePlan(plan anywhere.Plan) {
+	ip := plan.IPAddress
+	if ip == "" {
+		ip = "auto-detected at deploy time"
+	}
+	profile := plan.AWSProfile
+	if profile == "" {
+		profile = "default credential chain"
+	}
+	fmt.Println("Dry run — would deploy to Anywhere (no AWS calls made).")
+	fmt.Printf("  Region:        %s\n", plan.Region)
+	fmt.Printf("  Fleet:         %s\n", plan.FleetName)
+	fmt.Printf("  Location:      %s\n", plan.LocationName)
+	fmt.Printf("  Compute:       %s\n", plan.ComputeName)
+	fmt.Printf("  IP address:    %s\n", ip)
+	fmt.Printf("  Server port:   %d\n", plan.ServerPort)
+	fmt.Printf("  Wrapper AWS credentials: %s\n", profile)
+	fmt.Printf("  Tags:          %v\n", plan.Tags)
+}
+
+// previewAnywhere prints the resolved plan for the dry run, or the one-line
+// summary when the target cannot describe itself (e.g. a substituted target).
+func previewAnywhere(target deploy.Target) {
+	if adapter, ok := target.(*anywhere.TargetAdapter); ok {
+		printAnywherePlan(adapter.Deployer().Plan())
+		return
+	}
+	fmt.Println("Dry run — would deploy to Anywhere (no AWS calls made).")
 }

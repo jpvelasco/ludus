@@ -85,3 +85,15 @@ func TestPlanIAMRoleRequiresAValidIdentity(t *testing.T) {
 		t.Fatalf("role plan = %+v", item)
 	}
 }
+
+func TestRenderDestroyPlanNamesUnrecordedIdentifier(t *testing.T) {
+	text := RenderDestroyPlan(&DestroyPlan{Targets: []DestroyTargetPlan{{Target: "gamelift", Items: []DestroyItem{{
+		Kind: "fleet", Action: ActionDelete, Source: SourceDiscovery, Decision: DecisionUnresolved,
+	}}}}})
+	if !strings.Contains(text, "delete fleet (not recorded; found at run time) [unresolved; discovery]") {
+		t.Errorf("unrecorded identifier not explained: %s", text)
+	}
+	if strings.Contains(text, `""`) {
+		t.Errorf("preview still shows an empty quoted identifier: %s", text)
+	}
+}

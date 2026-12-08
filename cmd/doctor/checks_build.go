@@ -19,6 +19,10 @@ import (
 func checkStaleBuildArtifacts(cfg *config.Config) diagnostic {
 	d := diagnostic{name: "Build Artifacts"}
 
+	if skipContainerBackend(&d, cfg, "the engine build") {
+		return d
+	}
+
 	if cfg.Engine.SourcePath == "" {
 		d.status = "ok"
 		d.message = "skipped — no engine source configured"

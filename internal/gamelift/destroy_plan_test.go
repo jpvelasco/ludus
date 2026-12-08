@@ -60,3 +60,20 @@ func TestDestroyPlanRoleNameAndInvalidInputs(t *testing.T) {
 		t.Fatal("invalid role identity accepted")
 	}
 }
+
+func TestDestroyPlanExplainsFleetRecordedForAnotherTarget(t *testing.T) {
+	st := &state.State{Deploy: &state.DeployState{TargetName: "stack"}, Fleet: &state.FleetState{FleetID: "fleet-from-stack"}}
+	plan, err := PlanDestroy(newTestFleetDeployer(nil, nil).opts, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fleet := plan.Items[0]
+	if fleet.Identifier != "" || fleet.Decision != "unresolved" {
+		t.Fatalf("a fleet recorded for another target was assumed: %+v", fleet)
+	}
+	for _, want := range []string{"fleet-from-stack", `"stack"`} {
+		if !strings.Contains(fleet.Reason, want) {
+			t.Errorf("reason %q should mention %s", fleet.Reason, want)
+		}
+	}
+}

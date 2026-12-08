@@ -5,6 +5,7 @@ package diagnose
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -21,7 +22,7 @@ func AWSError(err error, operation string) error {
 	}
 
 	msg := err.Error()
-	hints := matchHints(msg, awsHints)
+	hints := matchAWSHints(msg)
 
 	if len(hints) == 0 {
 		return fmt.Errorf("%s: %w", operation, err)
@@ -41,7 +42,7 @@ func DeployError(err error, target string) error {
 	if hints == nil {
 		hints = matchHints(msg, deployHints)
 	}
-	hints = append(hints, matchHints(msg, awsHints)...)
+	hints = append(hints, matchAWSHints(msg)...)
 
 	if len(hints) == 0 {
 		return fmt.Errorf("deploy %s failed: %w", target, err)
@@ -94,6 +95,11 @@ const (
 	sessionExpiredHint   = "AWS session expired; run 'aws sso login' or refresh credentials"
 	noAuthConfiguredHint = "no AWS credentials found; run 'aws configure' or 'aws sso login', or set AWS_PROFILE"
 	ssoExpiredHint       = "AWS SSO session expired; run 'aws sso login'"
+	accessDeniedHint     = "insufficient IAM permissions; ensure your IAM policy allows GameLift, IAM, S3, and ECR access"
+
+	// deniedActionMarker is the phrase AWS puts before the exact denied
+	// action ("... is not authorized to perform: gamelift:CreateFleet ...").
+	deniedActionMarker = "is not authorized to perform"
 )
 
 var awsHints = []errorHint{
@@ -101,8 +107,7 @@ var awsHints = []errorHint{
 	{"ExpiredToken", sessionExpiredHint},
 	{"InvalidClientTokenId", "AWS access key is invalid; run 'aws configure' to set new credentials"},
 	{"SignatureDoesNotMatch", "AWS secret key mismatch; run 'aws configure' to update credentials"},
-	{"AccessDeniedException", "insufficient IAM permissions; ensure your role has GameLift, IAM, S3, and ECR access"},
-	{"AccessDenied", "insufficient IAM permissions; check your IAM policy"},
+	{"AccessDenied", accessDeniedHint}, // also matches AccessDeniedException
 	{"UnauthorizedAccess", "AWS authorization failed; verify your IAM role and permissions"},
 	{"LimitExceededException", "AWS service limit reached; request a quota increase via AWS Service Quotas console"},
 	{"ServiceQuotaExceededException", "AWS quota exceeded; request an increase via AWS Service Quotas console"},
@@ -131,6 +136,16 @@ var containerHints = []errorHint{
 	{"toomanyrequests", "Docker Hub rate limit; wait 15 minutes or use an authenticated pull"},
 	{"error getting credentials", "Docker credential helper failed; check ~/.docker/config.json"},
 	{"COPY failed", "Docker COPY failed; verify the server build directory exists and contains the expected files"},
+}
+
+// matchAWSHints matches awsHints, dropping the generic IAM advice when the
+// error already names the denied action: that line is the useful one.
+func matchAWSHints(msg string) []string {
+	hints := matchHints(msg, awsHints)
+	if !strings.Contains(msg, deniedActionMarker) {
+		return hints
+	}
+	return slices.DeleteFunc(hints, func(h string) bool { return h == accessDeniedHint })
 }
 
 // matchHints returns all matching hints for the given error message. A hint
