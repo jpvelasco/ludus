@@ -10,7 +10,11 @@ import (
 // PlanDestroy uses the same recorded fleet/build/archive extraction as the
 // adapter while leaving fleet discovery and IAM inspection unresolved.
 func PlanDestroy(opts DeployOptions, st *state.State) (deploy.DestroyTargetPlan, error) {
-	role, err := deploy.PlanIAMRole(iamRoleName, deploy.SourceDefault, opts.resourceTags(), "ec2", "")
+	source := deploy.SourceConfig
+	if opts.IAMRoleName == "" {
+		source = deploy.SourceDefault
+	}
+	role, err := deploy.PlanIAMRole(opts.resolvedRoleName(), source, opts.resourceTags(), "ec2", "")
 	if err != nil {
 		return deploy.DestroyTargetPlan{}, err
 	}

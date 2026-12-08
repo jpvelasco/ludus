@@ -26,6 +26,7 @@ type fakeS3Client struct {
 	abortMultipartErr   error
 
 	putCalls             int
+	putBucket, putKey    string
 	createMultipartCalls int
 	uploadPartInputs     []*s3.UploadPartInput
 	uploadPartBodies     [][]byte
@@ -33,8 +34,9 @@ type fakeS3Client struct {
 	abortInputs          []*s3.AbortMultipartUploadInput
 }
 
-func (f *fakeS3Client) PutObject(_ context.Context, _ *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+func (f *fakeS3Client) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
 	f.putCalls++
+	f.putBucket, f.putKey = aws.ToString(in.Bucket), aws.ToString(in.Key)
 	return &s3.PutObjectOutput{}, f.putObjectErr
 }
 

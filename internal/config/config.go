@@ -68,7 +68,10 @@ func validateLoaded(cfg *Config) error {
 	if err := validateAllowedCIDR("gamelift.allowedCidr", cfg.GameLift.AllowedCIDR); err != nil {
 		return err
 	}
-	return validateAllowedCIDR("ec2fleet.allowedCidr", cfg.EC2Fleet.AllowedCIDR)
+	if err := validateAllowedCIDR("ec2fleet.allowedCidr", cfg.EC2Fleet.AllowedCIDR); err != nil {
+		return err
+	}
+	return ValidateIAMPath("ec2fleet.iam.path", cfg.EC2Fleet.IAM.Path)
 }
 
 func validateAllowedCIDR(key, value string) error {

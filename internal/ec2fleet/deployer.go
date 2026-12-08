@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/jpvelasco/ludus/internal/config"
 	"github.com/jpvelasco/ludus/internal/deploy"
 	"github.com/jpvelasco/ludus/internal/glsession"
 	"github.com/jpvelasco/ludus/internal/runner"
@@ -29,6 +30,14 @@ type DeployOptions struct {
 	// Zero or negative values default to 1.
 	MaxConcurrentSessions int
 	S3Bucket              string // auto-create "ludus-builds-<account-id>" if empty
+	// S3Prefix is the key prefix archives upload under; empty uses "ludus".
+	S3Prefix string
+	// IAMRoleName overrides the fixed LudusGameLiftEC2FleetRole name.
+	IAMRoleName string
+	// IAMPath is the path a newly created fleet role gets; empty is the root path.
+	IAMPath string
+	// IAMPermissionsBoundary is attached to a newly created fleet role.
+	IAMPermissionsBoundary string
 	// AllowedCIDR is the inbound CIDR granted UDP access to ServerPort.
 	// Empty defaults to 0.0.0.0/0 (public UDP).
 	AllowedCIDR string
@@ -156,11 +165,19 @@ func (d *Deployer) output() io.Writer {
 }
 
 const (
-	iamRoleName  = "LudusGameLiftEC2FleetRole"
 	iamPolicyARN = "arn:aws:iam::aws:policy/GameLiftContainerFleetPolicy"
 	pollInterval = 15 * time.Second
 	maxPollWait  = 30 * time.Minute
 )
+
+// resolvedRoleName returns the fleet role name: the configured override, else
+// the fixed default (#863).
+func (o DeployOptions) resolvedRoleName() string {
+	if o.IAMRoleName != "" {
+		return o.IAMRoleName
+	}
+	return config.DefaultEC2FleetIAMRoleName
+}
 
 // resourceTags keeps live callers on the same pure option policy as previews.
 func (d *Deployer) resourceTags() map[string]string {

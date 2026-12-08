@@ -103,6 +103,16 @@ gamelift:
 # ec2fleet:
 #   # S3 bucket for server build uploads (auto-creates "ludus-builds-<account-id>" if empty)
 #   s3Bucket: ""
+#   # Key prefix build archives upload under (default "ludus"). In a shared
+#   # bucket, the role's S3 read access is scoped to this prefix.
+#   s3Prefix: ""
+#   # Fleet IAM role overrides for shared accounts whose IAM policy is scoped by
+#   # name prefix. Defaults: LudusGameLiftEC2FleetRole at the root path, no boundary.
+#   iam:
+#     roleName: ""
+#     # IAM path for a newly created role, e.g. "/team/project/"
+#     path: ""
+#     permissionsBoundary: ""
 #   # GameLift Server SDK version used by the Game Server Wrapper
 #   serverSdkVersion: "5.4.0"
 #   # Inbound CIDR granted UDP access to the server port on the EC2 fleet.

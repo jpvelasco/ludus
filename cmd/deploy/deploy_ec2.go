@@ -8,6 +8,7 @@ import (
 	"github.com/jpvelasco/ludus/internal/config"
 	"github.com/jpvelasco/ludus/internal/deploy"
 	"github.com/jpvelasco/ludus/internal/diagnose"
+	"github.com/jpvelasco/ludus/internal/ec2fleet"
 	"github.com/jpvelasco/ludus/internal/prereq"
 	"github.com/spf13/cobra"
 )
@@ -59,6 +60,23 @@ func validateEC2Prereqs(cfg *config.Config) error {
 	return prereq.Validate(checker.CheckWrapperBuildReady("linux", cfg.Game.ResolvedArch()))
 }
 
+// printEC2Plan renders the account-level names a deploy would use under
+// --dry-run, so a shared-account operator can check them against their IAM
+// policy before anything is created (#863).
+func printEC2Plan(plan ec2fleet.Plan) {
+	fmt.Println("Dry run — would deploy to EC2 (no AWS calls made).")
+	boundary := "no boundary"
+	if plan.IAMPermissionsBoundary != "" {
+		boundary = "boundary " + plan.IAMPermissionsBoundary
+	}
+	fmt.Printf("  IAM role:      %s (path %s, %s)\n", plan.IAMRoleName, plan.IAMPath, boundary)
+	bucket := plan.S3Bucket
+	if bucket == "" {
+		bucket = "ludus-builds-<account-id> (created if missing)"
+	}
+	fmt.Printf("  Build archive: s3://%s/%s/\n", bucket, plan.S3KeyPrefix)
+}
+
 func runEC2(cmd *cobra.Command, args []string) error {
 	cfg := globals.Cfg.Clone()
 	applyEC2Flags(&cfg)
@@ -74,7 +92,8 @@ func runEC2(cmd *cobra.Command, args []string) error {
 
 	printPricingHints(cfg.GameLift.InstanceType, cfg.Game.ResolvedArch())
 
-	if dryRun("Dry run — would deploy to EC2 (no AWS calls made).") {
+	if globals.DryRun {
+		printEC2Plan(globals.BuildEC2Options(&cfg, cfg.AWS.Region).Plan())
 		return nil
 	}
 

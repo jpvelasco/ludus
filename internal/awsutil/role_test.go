@@ -81,3 +81,45 @@ func TestInspectOwnedRoleRejectsInvalidIdentityBeforeRead(t *testing.T) {
 		t.Fatalf("invalid identity error = %v", err)
 	}
 }
+
+func TestRoleOverrideWarnings(t *testing.T) {
+	boundary := "arn:aws:iam::123456789012:policy/boundary"
+	tests := []struct {
+		name         string
+		role         *iamtypes.Role
+		path         string
+		boundary     string
+		wantContains []string
+	}{
+		{"matching root role", &iamtypes.Role{Path: aws.String("/")}, "", "", nil},
+		{"matching custom path and boundary", &iamtypes.Role{
+			Path:                aws.String("/acme/"),
+			PermissionsBoundary: &iamtypes.AttachedPermissionsBoundary{PermissionsBoundaryArn: aws.String(boundary)},
+		}, "/acme/", boundary, nil},
+		{"path differs", &iamtypes.Role{Path: aws.String("/")}, "/acme/", "",
+			[]string{`path "/" differs from resolved cfg.iam.path "/acme/"`}},
+		{"unset existing path counts as root", &iamtypes.Role{}, "/", "", nil},
+		{"boundary missing on role", &iamtypes.Role{Path: aws.String("/")}, "", boundary,
+			[]string{"permissions boundary differs from resolved cfg.iam.permissionsBoundary"}},
+		{"boundary unexpected on role", &iamtypes.Role{
+			Path:                aws.String("/"),
+			PermissionsBoundary: &iamtypes.AttachedPermissionsBoundary{PermissionsBoundaryArn: aws.String(boundary)},
+		}, "", "", []string{"permissions boundary differs"}},
+		{"both differ", &iamtypes.Role{Path: aws.String("/other/")}, "/acme/", boundary,
+			[]string{"path", "permissions boundary"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RoleOverrideWarnings("my-role", tt.role, tt.path, tt.boundary, "cfg.iam")
+
+			if len(got) != len(tt.wantContains) {
+				t.Fatalf("RoleOverrideWarnings() = %q, want %d warnings", got, len(tt.wantContains))
+			}
+			for i, want := range tt.wantContains {
+				if !strings.Contains(got[i], want) || !strings.HasPrefix(got[i], "WARNING: existing IAM role my-role ") {
+					t.Errorf("warning %d = %q, want it to mention %q", i, got[i], want)
+				}
+			}
+		})
+	}
+}

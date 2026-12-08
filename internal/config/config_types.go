@@ -195,11 +195,22 @@ type GameLiftIAMConfig struct {
 	PermissionsBoundary string `yaml:"permissionsBoundary"`
 }
 
+// EC2FleetIAMConfig holds optional IAM role overrides for the Managed EC2
+// fleet: the same knobs as the container fleet, defaulting to the fixed
+// LudusGameLiftEC2FleetRole at the root path with no permissions boundary
+// (#863). Unlike container fleets, EC2 fleets accept a non-root path.
+type EC2FleetIAMConfig GameLiftIAMConfig
+
 // EC2FleetConfig holds GameLift Managed EC2 fleet settings.
 type EC2FleetConfig struct {
 	// S3Bucket is the S3 bucket for server build uploads.
 	// If empty, auto-creates "ludus-builds-<account-id>".
 	S3Bucket string `yaml:"s3Bucket"`
+	// S3Prefix is the key prefix build archives are uploaded under, for shared
+	// buckets scoped by prefix. Empty uses "ludus".
+	S3Prefix string `yaml:"s3Prefix"`
+	// IAM holds optional overrides for the fleet IAM role.
+	IAM EC2FleetIAMConfig `yaml:"iam"`
 	// ServerSDKVersion is the GameLift Server SDK version used by the wrapper.
 	ServerSDKVersion string `yaml:"serverSdkVersion"`
 	// AllowedCIDR is the inbound CIDR granted UDP access to the server port

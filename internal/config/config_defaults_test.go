@@ -94,6 +94,27 @@ func TestResolvedRoleName(t *testing.T) {
 	}
 }
 
+func TestEC2FleetIAMResolvedRoleName(t *testing.T) {
+	tests := []struct {
+		name string
+		in   EC2FleetIAMConfig
+		want string
+	}{
+		{"empty falls back to the fixed default", EC2FleetIAMConfig{}, DefaultEC2FleetIAMRoleName},
+		{"override wins", EC2FleetIAMConfig{RoleName: "acme-ec2-fleet"}, "acme-ec2-fleet"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.in.ResolvedRoleName(); got != tt.want {
+				t.Errorf("ResolvedRoleName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	if DefaultEC2FleetIAMRoleName != "LudusGameLiftEC2FleetRole" {
+		t.Errorf("default EC2 role name changed to %q; existing deployments depend on it", DefaultEC2FleetIAMRoleName)
+	}
+}
+
 func TestResolvedMaxConcurrentSessions(t *testing.T) {
 	tests := []struct {
 		in, want int
