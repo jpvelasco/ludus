@@ -15,12 +15,17 @@ linters:
     - dupl
     - noctx
     - forbidigo
+    - nolintlint
 
   settings:
     forbidigo:
       forbid:
         - pattern: '^http\.(Get|Head|Post|PostForm|DefaultClient)$'
           msg: "unverified download; fetch files with download.Verified (internal/download), which requires a pinned SHA-256 and a context"
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
     gosec:
       excludes:
         - G104 # unhandled errors — intentional for best-effort cleanup (os.RemoveAll)

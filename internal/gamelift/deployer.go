@@ -120,8 +120,6 @@ type ecrAPI interface {
 // fleetAPI is the subset of the GameLift client the deployer uses. Injecting
 // an interface (rather than *gamelift.Client) lets tests fake the fleet
 // lifecycle; *gamelift.Client satisfies it.
-//
-//nolint:dupl // parallel to iamAPI below; method sets differ by AWS service
 type fleetAPI interface {
 	CreateContainerFleet(context.Context, *gamelift.CreateContainerFleetInput, ...func(*gamelift.Options)) (*gamelift.CreateContainerFleetOutput, error)
 	UpdateContainerFleet(context.Context, *gamelift.UpdateContainerFleetInput, ...func(*gamelift.Options)) (*gamelift.UpdateContainerFleetOutput, error)
@@ -136,8 +134,6 @@ type fleetAPI interface {
 
 // iamAPI is the subset of the IAM client the deployer uses for the GameLift
 // fleet role. *iam.Client satisfies it.
-//
-//nolint:dupl // parallel to fleetAPI above; method sets differ by AWS service
 type iamAPI interface {
 	GetRole(context.Context, *iam.GetRoleInput, ...func(*iam.Options)) (*iam.GetRoleOutput, error)
 	CreateRole(context.Context, *iam.CreateRoleInput, ...func(*iam.Options)) (*iam.CreateRoleOutput, error)
