@@ -3,7 +3,11 @@ package ci
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -198,15 +202,15 @@ func TestRunnerInstallerDownloadRunner(t *testing.T) {
 	}
 	for _, tt := range tests {
 		ri, output := ciDryRunInstaller(t)
-		got, err := ri.downloadRunner(context.Background(), ri.InstallDir, tt.version)
+		got, err := ri.downloadRunner(context.Background(), ri.InstallDir, tt.version, defaultRunnerSHA256)
 		if err != nil {
 			t.Fatalf("downloadRunner(%q) error = %v", tt.version, err)
 		}
 		if got != tt.want {
 			t.Errorf("downloadRunner(%q) = %q, want %q", tt.version, got, tt.want)
 		}
-		if !strings.Contains(output.String(), "curl -fsSL -o") {
-			t.Errorf("dry-run output missing fail-on-error curl flags:\n%s", output.String())
+		if !strings.Contains(output.String(), "+ download ") || !strings.Contains(output.String(), defaultRunnerSHA256) {
+			t.Errorf("dry-run output missing the download line and its pinned SHA-256:\n%s", output.String())
 		}
 		versionTag := tt.version
 		if !strings.HasPrefix(versionTag, "v") {
@@ -220,11 +224,58 @@ func TestRunnerInstallerDownloadRunner(t *testing.T) {
 }
 
 func TestRunnerInstallerDownloadRunnerError(t *testing.T) {
-	testsupport.FakeTool(t, "curl", testsupport.ToolBehavior{ExitCode: 1})
-	ri := &RunnerInstaller{Runner: realRunner()}
-	_, err := ri.downloadRunner(context.Background(), t.TempDir(), "v2.300.0")
+	ri := &RunnerInstaller{Runner: realRunner(), releaseBaseURL: serveRunnerRelease(t, http.StatusInternalServerError, nil)}
+	_, err := ri.downloadRunner(context.Background(), t.TempDir(), "v2.300.0", defaultRunnerSHA256)
 	if err == nil || !strings.Contains(err.Error(), "downloading runner") {
 		t.Fatalf("downloadRunner() error = %v, want wrapped error", err)
+	}
+}
+
+func TestRunnerInstallerDownloadRunnerRefusesWithoutChecksum(t *testing.T) {
+	dir := t.TempDir()
+	ri := &RunnerInstaller{Runner: realRunner(), releaseBaseURL: serveRunnerRelease(t, http.StatusOK, []byte("archive"))}
+	_, err := ri.downloadRunner(context.Background(), dir, "v2.300.0", "")
+	if err == nil || !strings.Contains(err.Error(), "pin its SHA-256") {
+		t.Fatalf("downloadRunner() error = %v, want a refusal that says to pin the SHA-256", err)
+	}
+	assertNoRunnerArchive(t, dir, "2.300.0")
+}
+
+func TestRunnerInstallerDownloadRunnerWritesVerifiedArchive(t *testing.T) {
+	body := []byte("runner archive")
+	dir := t.TempDir()
+	ri := &RunnerInstaller{Runner: realRunner(), releaseBaseURL: serveRunnerRelease(t, http.StatusOK, body)}
+	tarball, err := ri.downloadRunner(context.Background(), dir, "v2.300.0", sha256Hex(body))
+	if err != nil {
+		t.Fatalf("downloadRunner() error = %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, tarball)); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("archive content = %q, %v", got, err)
+	}
+}
+
+// serveRunnerRelease stands in for the GitHub release download root.
+func serveRunnerRelease(t *testing.T, status int, body []byte) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func assertNoRunnerArchive(t *testing.T, dir, version string) {
+	t.Helper()
+	for _, name := range []string{"actions-runner-linux-x64-" + version + ".tar.gz", "actions-runner-linux-x64-" + version + ".tar.gz.partial"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s should not exist (stat err = %v)", name, err)
+		}
 	}
 }
 
@@ -379,8 +430,7 @@ func TestRunnerInstallerInstallRunnerFiles(t *testing.T) {
 	}
 	out := output.String()
 	previous := -1
-	tarballPath := filepath.Join(ri.InstallDir, "actions-runner-linux-x64-2.338.2.tar.gz")
-	for _, command := range []string{"curl -fsSL -o", "sha256sum " + tarballPath, "tar xzf"} {
+	for _, command := range []string{"+ download ", "tar xzf"} {
 		index := strings.Index(out, command)
 		if index < 0 || index <= previous {
 			t.Errorf("dry-run output missing or out of order at %q:\n%s", command, out)
@@ -403,8 +453,7 @@ func TestRunnerInstallerInstallRunnerFilesMkdirError(t *testing.T) {
 }
 
 func TestRunnerInstallerInstallRunnerFilesDownloadError(t *testing.T) {
-	testsupport.FakeTool(t, "curl", testsupport.ToolBehavior{ExitCode: 1})
-	ri := &RunnerInstaller{Runner: realRunner()}
+	ri := &RunnerInstaller{Runner: realRunner(), releaseBaseURL: serveRunnerRelease(t, http.StatusInternalServerError, nil)}
 	err := ri.installRunnerFiles(context.Background(), t.TempDir(), "v2.338.2")
 	if err == nil || !strings.Contains(err.Error(), "downloading runner") {
 		t.Fatalf("installRunnerFiles() error = %v, want download error", err)
@@ -412,60 +461,34 @@ func TestRunnerInstallerInstallRunnerFilesDownloadError(t *testing.T) {
 }
 
 func TestRunnerInstallerInstallRunnerFilesExtractError(t *testing.T) {
-	testsupport.FakeTools(t, map[string]testsupport.ToolBehavior{
-		"curl":      {},
-		"sha256sum": {Stdout: defaultRunnerSHA256 + "  runner.tar.gz\n"},
-		"tar":       {ExitCode: 1},
-	})
-	ri := &RunnerInstaller{Runner: realRunner()}
-	err := ri.installRunnerFiles(context.Background(), t.TempDir(), "v2.338.2")
+	testsupport.FakeTool(t, "tar", testsupport.ToolBehavior{ExitCode: 1})
+	body := []byte("not really a tarball")
+	pinRunnerVersionForTest(t, "v9.9.9", sha256Hex(body))
+	ri := &RunnerInstaller{Runner: realRunner(), releaseBaseURL: serveRunnerRelease(t, http.StatusOK, body)}
+	err := ri.installRunnerFiles(context.Background(), t.TempDir(), "v9.9.9")
 	if err == nil || !strings.Contains(err.Error(), "extracting runner") {
 		t.Fatalf("installRunnerFiles() error = %v, want extract error", err)
 	}
 }
 
-func TestRunnerInstallerInstallRunnerFilesChecksumMismatchRemovesArchive(t *testing.T) {
-	testsupport.FakeTools(t, map[string]testsupport.ToolBehavior{
-		"curl":      {},
-		"sha256sum": {ExitCode: 1},
-		"tar":       {ExitCode: 1},
-	})
+// A tampered download must be rejected before extraction, leaving no archive.
+func TestRunnerInstallerInstallRunnerFilesChecksumMismatchLeavesNoArchive(t *testing.T) {
+	testsupport.FakeTool(t, "tar", testsupport.ToolBehavior{ExitCode: 1})
 	dir := t.TempDir()
-	tarballPath := filepath.Join(dir, "actions-runner-linux-x64-2.338.2.tar.gz")
-	if err := os.WriteFile(tarballPath, []byte("untrusted archive"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ri := &RunnerInstaller{Runner: realRunner()}
+	ri := &RunnerInstaller{Runner: realRunner(), releaseBaseURL: serveRunnerRelease(t, http.StatusOK, []byte("tampered archive"))}
 
 	err := ri.installRunnerFiles(context.Background(), dir, "v2.338.2")
-	if err == nil || !strings.Contains(err.Error(), "verifying runner checksum") {
-		t.Fatalf("installRunnerFiles() error = %v, want checksum verification error", err)
+	if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Fatalf("installRunnerFiles() error = %v, want checksum mismatch error", err)
 	}
-	if _, err := os.Stat(tarballPath); !os.IsNotExist(err) {
-		t.Errorf("unverified runner archive remains after mismatch: %v", err)
-	}
+	assertNoRunnerArchive(t, dir, "2.338.2")
 }
 
-func TestRunnerInstallerChecksumMismatchOutputRemovesArchive(t *testing.T) {
-	testsupport.FakeTools(t, map[string]testsupport.ToolBehavior{
-		"sha256sum": {Stdout: strings.Repeat("0", 64) + "  runner.tar.gz\n"},
-		"tar":       {ExitCode: 1},
-	})
-	dir := t.TempDir()
-	tarball := "actions-runner-linux-x64-2.338.2.tar.gz"
-	tarballPath := filepath.Join(dir, tarball)
-	if err := os.WriteFile(tarballPath, []byte("mismatched archive"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ri := &RunnerInstaller{Runner: realRunner()}
-
-	err := ri.verifyRunnerChecksum(context.Background(), dir, tarball, defaultRunnerSHA256)
-	if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
-		t.Fatalf("verifyRunnerChecksum() error = %v, want checksum mismatch error", err)
-	}
-	if _, err := os.Stat(tarballPath); !os.IsNotExist(err) {
-		t.Errorf("archive remains after checksum mismatch: %v", err)
-	}
+// pinRunnerVersionForTest adds a temporary pinned digest and removes it afterwards.
+func pinRunnerVersionForTest(t *testing.T, version, digest string) {
+	t.Helper()
+	runnerSHA256ByVersion[version] = digest
+	t.Cleanup(func() { delete(runnerSHA256ByVersion, version) })
 }
 
 func TestRunnerInstallerFinishInstallNoService(t *testing.T) {
