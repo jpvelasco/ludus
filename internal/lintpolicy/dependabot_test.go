@@ -84,17 +84,29 @@ func TestDependabotGroups(t *testing.T) {
 	}
 }
 
+type workflowStep struct {
+	Uses string `yaml:"uses"`
+	Run  string `yaml:"run"`
+}
+
+type workflowJob struct {
+	If          string         `yaml:"if"`
+	Permissions map[string]any `yaml:"permissions"`
+	Steps       []workflowStep `yaml:"steps"`
+}
+
 type workflowFile struct {
-	On          map[string]any `yaml:"on"`
-	Permissions any            `yaml:"permissions"`
-	Jobs        map[string]struct {
-		If          string         `yaml:"if"`
-		Permissions map[string]any `yaml:"permissions"`
-		Steps       []struct {
-			Uses string `yaml:"uses"`
-			Run  string `yaml:"run"`
-		} `yaml:"steps"`
-	} `yaml:"jobs"`
+	On          map[string]any         `yaml:"on"`
+	Permissions any                    `yaml:"permissions"`
+	Jobs        map[string]workflowJob `yaml:"jobs"`
+}
+
+func (j workflowJob) runScript() string {
+	var runs []string
+	for _, s := range j.Steps {
+		runs = append(runs, s.Run)
+	}
+	return strings.Join(runs, "\n")
 }
 
 // The auto-merge workflow runs with write access on bot PRs, so pin its shape.
@@ -112,30 +124,39 @@ func TestDependabotAutoMergeWorkflow(t *testing.T) {
 		t.Fatalf("jobs = %d, want 1", len(wf.Jobs))
 	}
 	for name, job := range wf.Jobs {
-		if !strings.Contains(job.If, "github.actor == 'dependabot[bot]'") {
-			t.Errorf("job %s if = %q, want a dependabot[bot] actor guard", name, job.If)
+		t.Run(name+"/guard", func(t *testing.T) { checkJobGuard(t, job) })
+		t.Run(name+"/steps", func(t *testing.T) { checkJobSteps(t, job) })
+	}
+}
+
+func checkJobGuard(t *testing.T, job workflowJob) {
+	t.Helper()
+	if !strings.Contains(job.If, "github.actor == 'dependabot[bot]'") {
+		t.Errorf("if = %q, want a dependabot[bot] actor guard", job.If)
+	}
+	if job.Permissions["contents"] != "write" || job.Permissions["pull-requests"] != "write" || len(job.Permissions) != 2 {
+		t.Errorf("permissions = %v, want exactly contents and pull-requests write", job.Permissions)
+	}
+}
+
+func checkJobSteps(t *testing.T, job workflowJob) {
+	t.Helper()
+	for _, s := range job.Steps {
+		if s.Uses != "" && !strings.Contains(s.Uses, "@") {
+			t.Errorf("step uses %q is not pinned", s.Uses)
 		}
-		if job.Permissions["contents"] != "write" || job.Permissions["pull-requests"] != "write" || len(job.Permissions) != 2 {
-			t.Errorf("job %s permissions = %v, want exactly contents and pull-requests write", name, job.Permissions)
+		if _, sha, ok := strings.Cut(s.Uses, "dependabot/fetch-metadata@"); ok && len(sha) < 40 {
+			t.Errorf("%q must be pinned to a full commit SHA", s.Uses)
 		}
-		var runs string
-		for _, s := range job.Steps {
-			if s.Uses != "" && !strings.Contains(s.Uses, "@") {
-				t.Errorf("step uses %q is not pinned", s.Uses)
-			}
-			if strings.HasPrefix(s.Uses, "dependabot/fetch-metadata@") && len(s.Uses) < len("dependabot/fetch-metadata@")+40 {
-				t.Errorf("%q must be pinned to a full commit SHA", s.Uses)
-			}
-			runs += s.Run + "\n"
-		}
-		for _, want := range []string{"dependabot-auto-merge-guard.sh", "gh pr merge --auto --squash"} {
-			if !strings.Contains(runs, want) {
-				t.Errorf("job %s never runs %q", name, want)
-			}
-		}
-		if strings.Index(runs, "dependabot-auto-merge-guard.sh") > strings.Index(runs, "gh pr merge") {
-			t.Error("the guard must run before gh pr merge")
-		}
+	}
+	checkGuardBeforeMerge(t, job.runScript())
+}
+
+func checkGuardBeforeMerge(t *testing.T, script string) {
+	t.Helper()
+	guard, merge := strings.Index(script, "dependabot-auto-merge-guard.sh"), strings.Index(script, "gh pr merge --auto --squash")
+	if guard < 0 || merge < 0 || guard > merge {
+		t.Errorf("the guard must run before gh pr merge; guard at %d, merge at %d", guard, merge)
 	}
 }
 
@@ -173,29 +194,39 @@ func TestDependabotAutoMergeGuard(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			var names []string
-			for name, body := range tt.files {
-				path := filepath.Join(dir, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				names = append(names, name)
-			}
-			cmd := exec.Command("bash", script)
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "DEPS_JSON="+tt.deps)
-			cmd.Stdin = strings.NewReader(strings.Join(names, "\n"))
-			out, err := cmd.CombinedOutput()
+			dir, names := writeFiles(t, tt.files)
+			out, err := runGuard(script, dir, tt.deps, names)
 			if got := err == nil; got != tt.ok {
 				t.Errorf("eligible = %v, want %v; output: %s", got, tt.ok, out)
 			}
-			if !tt.ok && !strings.Contains(string(out), "refusing") {
+			if !tt.ok && !strings.Contains(out, "refusing") {
 				t.Errorf("refusal must say why; output: %q", out)
 			}
 		})
 	}
+}
+
+func writeFiles(t *testing.T, files map[string]string) (dir string, names []string) {
+	t.Helper()
+	dir = t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	return dir, names
+}
+
+func runGuard(script, dir, deps string, names []string) (string, error) {
+	cmd := exec.Command("bash", script)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DEPS_JSON="+deps)
+	cmd.Stdin = strings.NewReader(strings.Join(names, "\n"))
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
