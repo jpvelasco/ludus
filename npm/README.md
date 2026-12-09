@@ -42,7 +42,7 @@ npx ludus-cli --help
 
 The prebuilt binary ships in a per-platform package (`ludus-cli-linux-x64`,
 `ludus-cli-linux-arm64`, `ludus-cli-darwin-x64`, `ludus-cli-darwin-arm64`,
-`ludus-cli-win32-x64`) that npm installs as an optional dependency of `ludus-cli`.
+`ludus-cli-windows-x64`) that npm installs as an optional dependency of `ludus-cli`.
 There is no install script and no download at install or run time, so it works
 under `--ignore-scripts`, pnpm, `allow-scripts`, and air-gapped registry
 mirrors. If a launch reports that the platform package is not installed, reinstall

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **npm ships the binary as per-platform optional dependencies.** `ludus-cli` no longer has a postinstall step that downloads and unpacks a release archive (the Windows ZIP path broke more than once). The binary now comes from `ludus-cli-linux-x64`, `-linux-arm64`, `-darwin-x64`, `-darwin-arm64` or `-win32-x64`, which npm installs for your platform, so installs work under `--ignore-scripts`, pnpm and `allow-scripts`. `LUDUS_SKIP_AUTO_DOWNLOAD` is gone because nothing downloads. The launcher refuses to run a binary whose version differs from its own (#867).
+- **npm ships the binary as per-platform optional dependencies.** `ludus-cli` no longer has a postinstall step that downloads and unpacks a release archive (the Windows ZIP path broke more than once). The binary now comes from `ludus-cli-linux-x64`, `-linux-arm64`, `-darwin-x64`, `-darwin-arm64` or `-windows-x64`, which npm installs for your platform, so installs work under `--ignore-scripts`, pnpm and `allow-scripts`. `LUDUS_SKIP_AUTO_DOWNLOAD` is gone because nothing downloads. The launcher refuses to run a binary whose version differs from its own (#867).
 
 ## [0.12.0] - 2026-11-27
 

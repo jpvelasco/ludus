@@ -18,7 +18,7 @@
     "ludus-cli-linux-arm64": "0.0.0",
     "ludus-cli-darwin-x64": "0.0.0",
     "ludus-cli-darwin-arm64": "0.0.0",
-    "ludus-cli-win32-x64": "0.0.0"
+    "ludus-cli-windows-x64": "0.0.0"
   },
   "os": [
     "linux",
