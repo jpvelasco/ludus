@@ -258,3 +258,37 @@ func TestDownloadServerSDKDryRunMakesNoRequest(t *testing.T) {
 		t.Errorf("dry run created %s (stat err = %v)", zip, err)
 	}
 }
+
+// A dry run walks the whole cross-build path: the SDK step makes no request,
+// the build commands are not executed, and the config template is still copied.
+func TestBuildWrapperCrossDryRun(t *testing.T) {
+	cacheDir := t.TempDir()
+	srcDir := filepath.Join(cacheDir, "src")
+	for _, dir := range []string{
+		filepath.Join(srcDir, "ext", "gamelift-servers-server-sdk"),
+		filepath.Join(srcDir, "template"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	template := filepath.Join(srcDir, "template", "template-managed-containers-config.yaml")
+	if err := os.WriteFile(template, []byte("config: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := buildWrapperCross(context.Background(), runner.NewRunner(false, true), cacheDir, "linux", "arm64"); err != nil {
+		t.Fatalf("buildWrapperCross() error = %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(BinaryPath(cacheDir, "linux", "arm64")), "config.yaml"))
+	if err != nil || string(got) != "config: true\n" {
+		t.Fatalf("config template not copied: %q, %v", got, err)
+	}
+}
+
+func TestBuildWrapperBinaryMissingTemplate(t *testing.T) {
+	err := buildWrapperBinary(context.Background(), runner.NewRunner(false, true), t.TempDir(), "linux", "arm64")
+	if err == nil || !strings.Contains(err.Error(), "reading config template") {
+		t.Fatalf("buildWrapperBinary() error = %v, want a missing-template error", err)
+	}
+}
