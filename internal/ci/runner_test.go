@@ -99,7 +99,7 @@ func TestExpandHome(t *testing.T) {
 func TestDownloadRunnerName(t *testing.T) {
 	dir := t.TempDir()
 	ri := &RunnerInstaller{Runner: runner.NewRunner(false, true)}
-	got, err := ri.downloadRunner(context.Background(), dir, "v2.311.0")
+	got, err := ri.downloadRunner(context.Background(), dir, "v2.311.0", defaultRunnerSHA256)
 	if err != nil {
 		t.Fatalf("dry-run download must not error: %v", err)
 	}

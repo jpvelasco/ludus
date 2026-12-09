@@ -10,11 +10,15 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/jpvelasco/ludus/internal/download"
 	"github.com/jpvelasco/ludus/internal/runner"
 )
 
 const (
 	defaultRunnerVersion = "v2.338.2"
+	// runnerReleaseBaseURL is the actions/runner release download root; the
+	// version tag and asset name are appended.
+	runnerReleaseBaseURL = "https://github.com/actions/runner/releases/download"
 	// defaultRunnerSHA256 is the repository-pinned digest for the default
 	// actions/runner release asset.
 	defaultRunnerSHA256 = "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"
@@ -48,6 +52,9 @@ type RunnerInstaller struct {
 	AllowUnpinnedChecksum bool
 	// Service controls whether to install as a systemd service.
 	Service bool
+
+	// releaseBaseURL overrides runnerReleaseBaseURL; tests point it at a local server.
+	releaseBaseURL string
 }
 
 // Install downloads and configures the GitHub Actions runner agent.
@@ -120,11 +127,8 @@ func (ri *RunnerInstaller) installRunnerFiles(ctx context.Context, dir, version 
 	if err != nil {
 		return err
 	}
-	tarball, err := ri.downloadRunner(ctx, dir, version)
+	tarball, err := ri.downloadRunner(ctx, dir, version, checksum)
 	if err != nil {
-		return err
-	}
-	if err := ri.verifyRunnerChecksum(ctx, dir, tarball, checksum); err != nil {
 		return err
 	}
 	if err := ri.extractRunner(ctx, dir, tarball); err != nil {
@@ -195,40 +199,31 @@ func (ri *RunnerInstaller) validateRunnerChecksumPolicy(version string) error {
 		"or pass --allow-unpinned-checksum to accept the release API digest", version)
 }
 
-func (ri *RunnerInstaller) downloadRunner(ctx context.Context, dir, version string) (string, error) {
+// downloadRunner fetches the runner tarball through the verified-download
+// helper: nothing lands at the returned path unless it hashes to checksum.
+// A dry run prints the download instead of performing it.
+func (ri *RunnerInstaller) downloadRunner(ctx context.Context, dir, version, checksum string) (string, error) {
 	version, err := normalizeRunnerVersion(version)
 	if err != nil {
 		return "", err
 	}
 	tarball := runnerArchiveName(version)
 	tarballPath := filepath.Join(dir, tarball)
-	downloadURL := fmt.Sprintf("https://github.com/actions/runner/releases/download/%s/%s", version, tarball)
+	base := ri.releaseBaseURL
+	if base == "" {
+		base = runnerReleaseBaseURL
+	}
+	downloadURL := fmt.Sprintf("%s/%s/%s", base, version, tarball)
 
 	fmt.Println("Downloading runner...")
-	if err := ri.Runner.Run(ctx, "curl", "-fsSL", "-o", tarballPath, downloadURL); err != nil {
-		_ = os.Remove(tarballPath)
+	if ri.Runner.DryRun {
+		fmt.Fprintf(ri.Runner.Stdout, "+ download %s -> %s (SHA-256 %s)\n", downloadURL, tarballPath, checksum)
+		return tarball, nil
+	}
+	if err := download.Verified(ctx, download.Request{URL: downloadURL, Dst: tarballPath, SHA256: checksum, Progress: os.Stdout}); err != nil {
 		return "", fmt.Errorf("downloading runner: %w", err)
 	}
 	return tarball, nil
-}
-
-func (ri *RunnerInstaller) verifyRunnerChecksum(ctx context.Context, dir, tarball, checksum string) error {
-	tarballPath := filepath.Join(dir, tarball)
-	digestBytes, err := ri.Runner.RunOutput(ctx, "sha256sum", tarballPath)
-	if err != nil {
-		_ = os.Remove(tarballPath)
-		return fmt.Errorf("verifying runner checksum: %w", err)
-	}
-	if ri.Runner.DryRun {
-		return nil
-	}
-
-	digestFields := strings.Fields(string(digestBytes))
-	if len(digestFields) == 0 || digestFields[0] != checksum {
-		_ = os.Remove(tarballPath)
-		return fmt.Errorf("verifying runner checksum: SHA-256 mismatch for %s", tarball)
-	}
-	return nil
 }
 
 func runnerArchiveName(version string) string {
