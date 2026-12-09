@@ -1,0 +1,21 @@
+{
+  "name": "ludus-cli-darwin-arm64",
+  "version": "0.0.0",
+  "description": "macOS arm64 binary for ludus-cli",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin/",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpvelasco/ludus.git"
+  }
+}

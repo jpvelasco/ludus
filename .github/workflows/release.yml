@@ -41,37 +41,46 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
-      - name: Embed binary checksums into npm package
-        run: node scripts/embed-checksums.js dist/checksums.txt npm/package.json
+      - name: Copy binaries into platform packages
+        # GoReleaser writes dist/artifacts.json; the binaries ship in the
+        # per-platform optional-dependency packages (npm/packages/*), so the
+        # launcher never downloads or unpacks anything at install time.
+        run: node npm/copy-binaries.js dist/artifacts.json npm/packages
 
-      - name: Copy LICENSE and THIRD_PARTY_NOTICES.txt into npm package
+      - name: Copy LICENSE and THIRD_PARTY_NOTICES.txt into npm packages
         # GoReleaser generates THIRD_PARTY_NOTICES.txt at the repo root (via the
-        # `before` hook) and bundles it into the release archives. The npm
-        # tarball ships from the npm/ directory, so copy both legal files in
-        # before publishing — they are also listed in package.json "files".
+        # `before` hook). Every published package ships both legal files, so
+        # copy them into the launcher and each platform package before
+        # publishing — they are also listed in each package.json "files".
         run: |
-          cp LICENSE npm/LICENSE
-          cp THIRD_PARTY_NOTICES.txt npm/THIRD_PARTY_NOTICES.txt
+          for dir in npm npm/packages/*/; do
+            cp LICENSE THIRD_PARTY_NOTICES.txt "$dir"
+          done
 
-      - name: Verify npm tarball includes legal files
-        # Acceptance check: the packed tarball must list BOTH LICENSE and
-        # THIRD_PARTY_NOTICES.txt before we publish. `npm pack --dry-run`
-        # prints its file listing on stderr (stdout carries only the
-        # tarball name), so read the machine-readable `--json` output and
-        # fail if either file is missing.
+      - name: Verify npm tarballs
+        # Acceptance check: every packed tarball must list LICENSE and
+        # THIRD_PARTY_NOTICES.txt, and each platform package must contain its
+        # binary, before we publish. `npm pack --dry-run` prints its file
+        # listing on stderr (stdout carries only the tarball name), so read
+        # the machine-readable `--json` output and fail if anything is missing.
         # Runs before `npm publish` while the GitHub release is still a
         # draft, so a failure leaves nothing published.
         run: |
-          npm pack --dry-run --json | jq -e '
-            .[0].files | map(.path) as $paths |
-            ["LICENSE", "THIRD_PARTY_NOTICES.txt"] as $required |
-            ($required - $paths) as $missing |
-            if ($missing | length) == 0
-            then true
-            else error("missing from npm tarball: " + ($missing | join(", ")))
-            end
-          '
-        working-directory: npm
+          for dir in npm npm/packages/*/; do
+            required='["LICENSE", "THIRD_PARTY_NOTICES.txt"]'
+            case "$dir" in
+              npm/packages/*) required='["LICENSE", "THIRD_PARTY_NOTICES.txt", "bin/ludus"]'
+                case "$dir" in *win32*) required='["LICENSE", "THIRD_PARTY_NOTICES.txt", "bin/ludus.exe"]';; esac;;
+            esac
+            (cd "$dir" && npm pack --dry-run --json | jq -e --argjson required "$required" '
+              .[0].files | map(.path) as $paths |
+              ($required - $paths) as $missing |
+              if ($missing | length) == 0
+              then true
+              else error("missing from npm tarball: " + ($missing | join(", ")))
+              end
+            ')
+          done
 
       - name: Undraft GitHub release
         # The release was created as a draft by the GoReleaser step above;
@@ -89,16 +98,37 @@ jobs:
       - name: Pin npm (trusted publishing needs >=11.5.1)
         run: npm install -g npm@11.21.0
 
+      # Platform packages publish first so a failure never ships a launcher
+      # whose pinned binaries are missing. Already-published versions are
+      # skipped (npm versions are immutable), so a partially failed release
+      # can be re-run.
+      - name: Publish platform packages
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          for dir in npm/packages/*/; do
+            name="$(node -p "require('./${dir}package.json').name")"
+            if [ "$(npm view "${name}@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
+              echo "${name}@${VERSION} is already on npm; skipping publish"
+              continue
+            fi
+            (cd "$dir" && npm version "$VERSION" --no-git-tag-version && npm publish --access public)
+          done
+
       - name: Publish npm package
         working-directory: npm
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          npm version "$VERSION" --no-git-tag-version
-          # Idempotent: npm versions are immutable, so if this version is
-          # already published the previous run's publish succeeded and
-          # this run can only skip it.
           if [ "$(npm view "ludus-cli@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
             echo "ludus-cli@$VERSION is already on npm; skipping publish"
             exit 0
           fi
+          # Pin every platform package to this exact version.
+          node -e '
+            const fs = require("fs");
+            const v = process.argv[1];
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.version = v;
+            for (const d of Object.keys(p.optionalDependencies)) p.optionalDependencies[d] = v;
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+          ' "$VERSION"
           npm publish --access public

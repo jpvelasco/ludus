@@ -1,0 +1,21 @@
+{
+  "name": "ludus-cli-linux-x64",
+  "version": "0.0.0",
+  "description": "Linux x64 binary for ludus-cli",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpvelasco/ludus.git"
+  }
+}

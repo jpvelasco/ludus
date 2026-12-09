@@ -11,8 +11,14 @@
     "ludus": "run.js"
   },
   "scripts": {
-    "postinstall": "node install.js",
     "test": "node --test"
+  },
+  "optionalDependencies": {
+    "ludus-cli-linux-x64": "0.0.0",
+    "ludus-cli-linux-arm64": "0.0.0",
+    "ludus-cli-darwin-x64": "0.0.0",
+    "ludus-cli-darwin-arm64": "0.0.0",
+    "ludus-cli-win32-x64": "0.0.0"
   },
   "os": [
     "linux",
@@ -41,11 +47,8 @@
     "buildgraph"
   ],
   "files": [
-    "install.js",
     "run.js",
-    "bin/",
     "LICENSE",
     "THIRD_PARTY_NOTICES.txt"
-  ],
-  "binaryChecksums": {}
+  ]
 }
