@@ -5,12 +5,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/jpvelasco/ludus/internal/download"
 	"github.com/jpvelasco/ludus/internal/runner"
 )
 
@@ -290,5 +293,31 @@ func TestBuildWrapperBinaryMissingTemplate(t *testing.T) {
 	err := buildWrapperBinary(context.Background(), runner.NewRunner(false, true), t.TempDir(), "linux", "arm64")
 	if err == nil || !strings.Contains(err.Error(), "reading config template") {
 		t.Fatalf("buildWrapperBinary() error = %v, want a missing-template error", err)
+	}
+}
+
+func TestFetchWithRetryRecoversFromTransientFailure(t *testing.T) {
+	payload := []byte("sdk archive")
+	sum := sha256.Sum256(payload)
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests++; requests == 1 {
+			http.Error(w, "try again", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	dst := filepath.Join(t.TempDir(), "sdk.zip")
+	err := fetchWithRetry(context.Background(), download.Request{URL: srv.URL, Dst: dst, SHA256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatalf("fetchWithRetry() error = %v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded content = %q, %v", got, err)
+	}
+	if requests != 2 {
+		t.Errorf("requests = %d, want 2 (one failure, one retry)", requests)
 	}
 }

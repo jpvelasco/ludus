@@ -198,9 +198,12 @@ func downloadServerSDK(ctx context.Context, r *runner.Runner, sdkZip string) err
 	if r.DryRun {
 		return nil
 	}
-	return retry.Do(ctx, retry.Default(), func() error {
-		return download.Verified(ctx, download.Request{URL: serverSDKURL, Dst: sdkZip, SHA256: serverSDKSHA256})
-	})
+	return fetchWithRetry(ctx, download.Request{URL: serverSDKURL, Dst: sdkZip, SHA256: serverSDKSHA256})
+}
+
+// fetchWithRetry downloads req, retrying transient failures.
+func fetchWithRetry(ctx context.Context, req download.Request) error {
+	return retry.Do(ctx, retry.Default(), func() error { return download.Verified(ctx, req) })
 }
 
 func verifyServerSDKChecksum(sdkZip, expected string) error {

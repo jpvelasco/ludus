@@ -31,7 +31,12 @@ func serve(t *testing.T, h http.HandlerFunc) string {
 
 func assertNoFiles(t *testing.T, dst string) {
 	t.Helper()
-	for _, p := range []string{dst, dst + ".partial"} {
+	assertAbsent(t, dst, dst+".partial")
+}
+
+func assertAbsent(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			t.Errorf("%s should not exist after a failed download (stat err = %v)", p, err)
 		}
@@ -106,6 +111,8 @@ func TestVerifiedFailureModes(t *testing.T) {
 		url     string
 		dst     func(t *testing.T) string
 		want    string
+		// occupied means dst legitimately exists beforehand (only .partial must be absent).
+		occupied bool
 	}{
 		{
 			name:    "HTTP error",
@@ -121,6 +128,28 @@ func TestVerifiedFailureModes(t *testing.T) {
 				panic(http.ErrAbortHandler)
 			},
 			want: "downloading",
+		},
+		{
+			name: "server unreachable",
+			url: func() string {
+				srv := httptest.NewServer(http.NotFoundHandler())
+				srv.Close()
+				return srv.URL
+			}(),
+			want: "downloading",
+		},
+		{
+			name:    "destination is an existing directory",
+			handler: func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("x")) },
+			dst: func(t *testing.T) string {
+				dir := filepath.Join(t.TempDir(), "occupied")
+				if err := os.MkdirAll(filepath.Join(dir, "child"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				return dir
+			},
+			want:     "downloading",
+			occupied: true,
 		},
 		{
 			name: "malformed URL",
@@ -153,6 +182,10 @@ func TestVerifiedFailureModes(t *testing.T) {
 			err := Verified(context.Background(), Request{URL: url, Dst: dst, SHA256: good})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want it to contain %q", err, tt.want)
+			}
+			if tt.occupied {
+				assertAbsent(t, dst+".partial")
+				return
 			}
 			assertNoFiles(t, dst)
 		})
