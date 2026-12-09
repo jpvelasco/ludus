@@ -99,19 +99,28 @@ jobs:
         run: npm install -g npm@11.21.0
 
       # Platform packages publish first so a failure never ships a launcher
-      # whose pinned binaries are missing. Already-published versions are
-      # skipped (npm versions are immutable), so a partially failed release
-      # can be re-run.
+      # whose pinned binaries are missing. A version that is already on npm is
+      # skipped only when its tarball integrity equals the one packed from this
+      # run's files (a re-run after a partial failure). Anything else fails the
+      # job: otherwise someone who pre-published that name and version could
+      # have the launcher pin to their package.
       - name: Publish platform packages
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           for dir in npm/packages/*/; do
             name="$(node -p "require('./${dir}package.json').name")"
-            if [ "$(npm view "${name}@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
-              echo "${name}@${VERSION} is already on npm; skipping publish"
+            (cd "$dir" && npm version "$VERSION" --no-git-tag-version >/dev/null)
+            local_integrity="$(cd "$dir" && npm pack --dry-run --json | jq -r '.[0].integrity')"
+            published_integrity="$(npm view "${name}@${VERSION}" dist.integrity 2>/dev/null || true)"
+            if [ -n "$published_integrity" ]; then
+              if [ "$published_integrity" != "$local_integrity" ]; then
+                echo "::error::${name}@${VERSION} is already on npm with different contents (${published_integrity}, expected ${local_integrity}); refusing to pin the launcher to it"
+                exit 1
+              fi
+              echo "${name}@${VERSION} is already on npm with identical contents; skipping publish"
               continue
             fi
-            (cd "$dir" && npm version "$VERSION" --no-git-tag-version && npm publish --access public)
+            (cd "$dir" && npm publish --access public)
           done
 
       - name: Publish npm package
