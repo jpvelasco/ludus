@@ -41,6 +41,9 @@ func (b *DockerGameBuilder) runClientBuildContainer(ctx context.Context, outputD
 	return b.runBuildContainer(ctx, outputDir, buildScript, cli+" client build")
 }
 
+// chmodScript is os.Chmod, replaceable so tests can exercise the failure path.
+var chmodScript = os.Chmod
+
 // writeScriptFile writes content to a temp script the container's non-root
 // user can read, and returns its path. The caller removes it.
 func writeScriptFile(kind, content string) (string, error) {
@@ -51,7 +54,7 @@ func writeScriptFile(kind, content string) (string, error) {
 	_, writeErr := f.WriteString(content)
 	closeErr := f.Close()
 	// #nosec G302 -- 0644 intentional: container non-root user must read this file
-	chmodErr := os.Chmod(f.Name(), 0o644)
+	chmodErr := chmodScript(f.Name(), 0o644)
 	if err := errors.Join(writeErr, closeErr, chmodErr); err != nil {
 		_ = os.Remove(f.Name())
 		return "", fmt.Errorf("writing %s script: %w", kind, err)
