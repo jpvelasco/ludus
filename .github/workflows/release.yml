@@ -70,7 +70,7 @@ jobs:
             required='["LICENSE", "THIRD_PARTY_NOTICES.txt"]'
             case "$dir" in
               npm/packages/*) required='["LICENSE", "THIRD_PARTY_NOTICES.txt", "bin/ludus"]'
-                case "$dir" in *win32*) required='["LICENSE", "THIRD_PARTY_NOTICES.txt", "bin/ludus.exe"]';; esac;;
+                case "$dir" in *windows*) required='["LICENSE", "THIRD_PARTY_NOTICES.txt", "bin/ludus.exe"]';; esac;;
             esac
             (cd "$dir" && npm pack --dry-run --json | jq -e --argjson required "$required" '
               .[0].files | map(.path) as $paths |

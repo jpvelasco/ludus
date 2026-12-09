@@ -10,7 +10,6 @@
 const fs = require("fs");
 const path = require("path");
 
-const NODE_OS = { linux: "linux", darwin: "darwin", windows: "win32" };
 const NODE_ARCH = { amd64: "x64", arm64: "arm64" };
 
 // Copies every Binary artifact into its platform package and fails unless
@@ -23,7 +22,7 @@ function copyBinaries(artifacts, packagesDir, root = process.cwd()) {
   const copied = new Set();
 
   for (const artifact of artifacts.filter((a) => a.type === "Binary")) {
-    const pkg = `ludus-cli-${NODE_OS[artifact.goos]}-${NODE_ARCH[artifact.goarch]}`;
+    const pkg = `ludus-cli-${artifact.goos}-${NODE_ARCH[artifact.goarch]}`;
     if (!expected.includes(pkg)) {
       throw new Error(`no npm package for ${artifact.goos}/${artifact.goarch} (${pkg})`);
     }
