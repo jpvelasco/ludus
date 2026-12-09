@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -172,5 +173,39 @@ func TestRunBuildContainerRunFailure(t *testing.T) {
 	err := b.runBuildContainer(context.Background(), t.TempDir(), "#!/bin/bash\necho hi\n", "docker game build")
 	if err == nil || !strings.Contains(err.Error(), "docker game build failed") {
 		t.Fatalf("runBuildContainer() error = %v, want 'docker game build failed'", err)
+	}
+}
+
+func TestWriteScriptFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		tmpdir  func(t *testing.T) string
+		wantErr string
+	}{
+		{"writes a world-readable copy", func(t *testing.T) string { return t.TempDir() }, ""},
+		{"temp dir missing", func(t *testing.T) string { return filepath.Join(t.TempDir(), "gone") }, "creating temp preamble script"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TMPDIR", tt.tmpdir(t))
+			path, err := writeScriptFile("preamble", "echo hi\n")
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(path)
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != "echo hi\n" {
+				t.Errorf("content = %q, %v", got, err)
+			}
+			if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
+				t.Errorf("mode = %v, %v; the container's non-root user must be able to read it", info.Mode(), err)
+			}
+		})
 	}
 }
