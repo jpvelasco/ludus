@@ -1,16 +1,84 @@
 #!/usr/bin/env node
+// nosemgrep: all — npm run shim, not application code
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
-const { ensureBinary, binaryName } = require("./install.js");
 
-const binaryPath = path.join(__dirname, "bin", binaryName());
+const ISSUES_URL = "https://github.com/jpvelasco/ludus/issues";
+const REINSTALL = "Reinstall without omitting optional dependencies: npm install -g ludus-cli";
 
-function spawnBinary() {
-  const child = spawn(binaryPath, process.argv.slice(2), {
-    stdio: "inherit",
-  });
+function binaryName(platform) {
+  return platform === "win32" ? "ludus.exe" : "ludus";
+}
+
+// The platform package must be one the launcher declares, so an arbitrary
+// installed package can never be resolved and executed.
+function platformPackage(platform, arch, optionalDependencies) {
+  const name = `ludus-cli-${platform}-${arch}`;
+  return Object.hasOwn(optionalDependencies || {}, name) ? name : undefined;
+}
+
+function unsupportedMessage(platform, arch) {
+  if (platform === "win32" && arch === "arm64") {
+    return `unsupported platform ${platform}/${arch}. Windows ARM64 binaries are not published; use Windows x64 or build from source.`;
+  }
+  return `unsupported platform ${platform}/${arch}. Please file an issue: ${ISSUES_URL}`;
+}
+
+function readVersion(pkgJsonPath) {
+  try {
+    return JSON.parse(fs.readFileSync(pkgJsonPath, "utf8")).version;
+  } catch (_) {
+    return undefined;
+  }
+}
+
+// Returns the absolute path of the binary to run, or throws with a recovery
+// message. A 0.0.0 launcher is a git checkout and runs a local build instead.
+function locateBinary({ platform, arch, pkg, dir = __dirname, resolve = require.resolve }) {
+  const name = platformPackage(platform, arch, pkg.optionalDependencies);
+  if (!name) {
+    throw new Error(unsupportedMessage(platform, arch));
+  }
+  const exe = binaryName(platform);
+
+  if (pkg.version === "0.0.0") {
+    const local = path.join(dir, "bin", exe);
+    if (!fs.existsSync(local)) {
+      throw new Error(
+        "package version is 0.0.0 (git checkout) and no local build exists.\n" +
+          `Build locally: go build -o npm/bin/${exe} .\n` +
+          "Or install a published release: npm install -g ludus-cli"
+      );
+    }
+    return local;
+  }
+
+  let pkgDir;
+  try {
+    pkgDir = path.dirname(resolve(`${name}/package.json`, { paths: [dir] }));
+  } catch (_) {
+    throw new Error(`platform package ${name} is not installed.\n${REINSTALL}`);
+  }
+
+  const binVersion = readVersion(path.join(pkgDir, "package.json"));
+  if (binVersion !== pkg.version) {
+    throw new Error(
+      `launcher v${pkg.version} does not match binary package v${binVersion}.\n${REINSTALL}`
+    );
+  }
+
+  const bin = path.join(pkgDir, "bin", exe);
+  if (!fs.existsSync(bin)) {
+    throw new Error(`binary not found at ${bin}.\n${REINSTALL}`);
+  }
+  return bin;
+}
+
+function runBinary(bin) {
+  const child = spawn(bin, process.argv.slice(2), { stdio: "inherit" });
 
   // Forward signals so the Go binary shuts down cleanly
   ["SIGINT", "SIGTERM", "SIGHUP"].forEach((sig) => {
@@ -18,14 +86,7 @@ function spawnBinary() {
   });
 
   child.on("error", (err) => {
-    if (err.code === "ENOENT") {
-      console.error(
-        `ludus-cli: binary not found at ${binaryPath}\n` +
-          "Reinstall with: npm install -g ludus-cli@latest"
-      );
-    } else {
-      console.error(`ludus-cli: failed to start: ${err.message}`);
-    }
+    console.error(`ludus: failed to start ${bin}: ${err.message}`);
     process.exit(1);
   });
 
@@ -34,40 +95,19 @@ function spawnBinary() {
   });
 }
 
-async function main() {
-  // Escape hatch: deliberately manage the binary yourself / air-gapped setups.
-  // Skip the self-heal and spawn whatever is present (ENOENT guidance if not).
-  if (process.env.LUDUS_SKIP_AUTO_DOWNLOAD) {
-    spawnBinary();
-    return;
-  }
-
+if (require.main === module) {
+  let bin;
   try {
-    // Self-heal: if postinstall was skipped (ignore-scripts, pnpm), failed
-    // mid-download, or the binary drifted from this package version, fetch the
-    // correct one. No-op (cheap file reads) when already in sync. silent:true
-    // keeps routine chatter off; an actual download still prints one stderr line.
-    await ensureBinary({ silent: true });
+    bin = locateBinary({
+      platform: process.platform,
+      arch: process.arch,
+      pkg: require("./package.json"),
+    });
   } catch (err) {
-    const code = err && err.code;
-    if (code === "EACCES" || code === "EPERM") {
-      console.error(
-        `ludus-cli: cannot write the ludus binary (permission denied).\n` +
-          "Reinstall with appropriate privileges:\n" +
-          "  sudo npm install -g ludus-cli@latest    (macOS/Linux)\n" +
-          "  run your shell as Administrator, then the same command (Windows)"
-      );
-    } else {
-      console.error(
-        `ludus-cli: could not fetch the ludus binary: ${err.message}\n` +
-          "Check your network/proxy and retry. If you manage the binary yourself,\n" +
-          "set LUDUS_SKIP_AUTO_DOWNLOAD=1 to bypass this step."
-      );
-    }
+    console.error(`ludus: ${err.message}`);
     process.exit(1);
   }
-
-  spawnBinary();
+  runBinary(bin);
 }
 
-main();
+module.exports = { locateBinary, platformPackage };

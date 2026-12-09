@@ -58,6 +58,9 @@ npm/THIRD_PARTY_NOTICES.txt
 
 # npm wrapper
 npm/bin/
+npm/packages/*/bin/
+npm/packages/*/LICENSE
+npm/packages/*/THIRD_PARTY_NOTICES.txt
 npm/node_modules/
 
 # Test output

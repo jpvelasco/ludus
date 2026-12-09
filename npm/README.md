@@ -40,25 +40,13 @@ Or run directly without installing:
 npx ludus-cli --help
 ```
 
-The package downloads the matching prebuilt binary on install. If your environment
-blocks install scripts (e.g. `--ignore-scripts`, pnpm, locked-down CI), `ludus`
-self-heals by fetching the binary on first run — no extra steps. Air-gapped? Set
-`LUDUS_SKIP_AUTO_DOWNLOAD=1` and drop the `ludus` binary under the package's `bin/` directory.
-
-### "allow-scripts" warning during install
-
-If npm's `allow-scripts` policy is enabled, you may see:
-
-```text
-npm warn allow-scripts   ludus-cli@x.y.z (postinstall: node install.js)
-```
-
-This is **harmless** — the install still succeeds. The binary downloader runs on
-first use if the script was blocked. To silence the warning, allow-list the package:
-
-```bash
-npm config set allow-scripts=ludus-cli --location=user
-```
+The prebuilt binary ships in a per-platform package (`ludus-cli-linux-x64`,
+`ludus-cli-linux-arm64`, `ludus-cli-darwin-x64`, `ludus-cli-darwin-arm64`,
+`ludus-cli-win32-x64`) that npm installs as an optional dependency of `ludus-cli`.
+There is no install script and no download at install or run time, so it works
+under `--ignore-scripts`, pnpm, `allow-scripts`, and air-gapped registry
+mirrors. If a launch reports that the platform package is not installed, reinstall
+without `--omit=optional`. Windows ARM64 has no published binary.
 
 ## Quickstart
 

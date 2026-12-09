@@ -95,7 +95,7 @@ ludus/
 │   ├── tracing/                # Optional OpenTelemetry (OTLP) trace export
 │   ├── version/                # Build version injection
 │   └── wsl/                    # WSL2 detection and path translation
-└── npm/                        # npm wrapper for `npx ludus-cli mcp`
+└── npm/                        # npm launcher plus per-platform binary packages (packages/)
 ```
 
 ## Key Design Decisions

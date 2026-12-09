@@ -102,6 +102,11 @@ jobs:
             go test ./... -v -race -coverprofile=coverage.out -covermode=atomic
           fi
           tr -d '\r' < coverage.out > coverage.tmp && mv coverage.tmp coverage.out
+      # npm launcher and platform-package tests. Runs on the same 3-OS matrix
+      # so path handling is exercised on every host.
+      - name: npm package tests
+        working-directory: npm
+        run: npm test
       # JUnit XML for Codecov Test Analytics — Linux only (gotestsum).
       - name: Install gotestsum (Linux)
         if: runner.os == 'Linux'
