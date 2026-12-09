@@ -300,7 +300,7 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 		fmt.Printf("  URL: %s\n", spec.InstallerURL)
 		fmt.Println("  This is a large download (400-600 MB), please be patient.")
 
-		if err := downloadFile(installerPath, spec.InstallerURL); err != nil {
+		if err := downloadFile(installerPath, spec.InstallerURL, spec.InstallerSHA256); err != nil {
 			return CheckResult{
 				Name:    "Toolchain",
 				Passed:  false,

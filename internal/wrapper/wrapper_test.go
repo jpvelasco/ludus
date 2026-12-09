@@ -248,3 +248,13 @@ func TestExtractSDKDryRun(t *testing.T) {
 		t.Errorf("extractSDK() output = %q, want %q command", output.String(), want)
 	}
 }
+
+func TestDownloadServerSDKDryRunMakesNoRequest(t *testing.T) {
+	zip := filepath.Join(t.TempDir(), "sdk.zip")
+	if err := downloadServerSDK(context.Background(), &runner.Runner{DryRun: true}, zip); err != nil {
+		t.Fatalf("downloadServerSDK() dry run error = %v", err)
+	}
+	if _, err := os.Stat(zip); !os.IsNotExist(err) {
+		t.Errorf("dry run created %s (stat err = %v)", zip, err)
+	}
+}

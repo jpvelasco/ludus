@@ -98,7 +98,7 @@ func ensureToolchainArchive(spec *toolchain.ToolchainSpec) (string, error) {
 	fmt.Printf("Downloading Linux toolchain (%s)...\n", spec.DirPrefix)
 	fmt.Printf("  URL: %s\n", spec.LinuxArchiveURL)
 	fmt.Println("  This is a large download (about 1.5 GB), please be patient.")
-	if err := downloadFile(archivePath, spec.LinuxArchiveURL); err != nil {
+	if err := downloadFile(archivePath, spec.LinuxArchiveURL, spec.LinuxArchiveSHA256); err != nil {
 		return "", err
 	}
 	fmt.Printf("  Downloaded to %s\n", archivePath)

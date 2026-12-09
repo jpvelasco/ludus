@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -219,5 +220,25 @@ func TestLinuxSDKDir(t *testing.T) {
 	want := filepath.Join("src", "UE", "Engine", "Extras", "ThirdPartyNotUE", "SDKs", "HostLinux", "Linux_x64")
 	if got != want {
 		t.Errorf("LinuxSDKDir() = %q, want %q", got, want)
+	}
+}
+
+// Every downloadable toolchain file is pinned, so ludus init can never fetch
+// an unverified archive or installer (#868).
+func TestEveryToolchainDownloadIsPinned(t *testing.T) {
+	hexDigest := regexp.MustCompile(`^[0-9a-f]{64}$`)
+	specs := map[string]ToolchainSpec{"v26": v26Toolchain}
+	for version, spec := range toolchainMap {
+		specs[version] = spec
+	}
+	for version, spec := range specs {
+		for _, f := range []struct{ kind, url, sha string }{
+			{"installer", spec.InstallerURL, spec.InstallerSHA256},
+			{"linux archive", spec.LinuxArchiveURL, spec.LinuxArchiveSHA256},
+		} {
+			if f.url != "" && !hexDigest.MatchString(f.sha) {
+				t.Errorf("%s %s has URL %s but SHA-256 %q is not 64 lowercase hex characters", version, f.kind, f.url, f.sha)
+			}
+		}
 	}
 }

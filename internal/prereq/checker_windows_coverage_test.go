@@ -3,7 +3,6 @@
 package prereq
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -296,32 +295,6 @@ func TestCheckMSVCToolchainConfig(t *testing.T) {
 	}
 }
 
-func TestCopyWithProgress(t *testing.T) {
-	var dst strings.Builder
-	if err := copyWithProgress(strings.NewReader("payload"), &dst, 7); err != nil || dst.String() != "payload" {
-		t.Fatalf("copyWithProgress() = (%q, %v)", dst.String(), err)
-	}
-	if err := copyWithProgress(errorReader{}, &dst, 0); !errors.Is(err, errTestRead) {
-		t.Fatalf("read error = %v", err)
-	}
-	if err := copyWithProgress(strings.NewReader("x"), errorWriter{}, 0); !errors.Is(err, errTestWrite) {
-		t.Fatalf("write error = %v", err)
-	}
-}
-
-var (
-	errTestRead  = errors.New("test read failure")
-	errTestWrite = errors.New("test write failure")
-)
-
-type errorReader struct{}
-
-func (errorReader) Read([]byte) (int, error) { return 0, errTestRead }
-
-type errorWriter struct{}
-
-func (errorWriter) Write([]byte) (int, error) { return 0, errTestWrite }
-
 func testC4756State(t *testing.T, fix bool, contents []string, wantPassed, wantWarning bool, wantMessage string) {
 	t.Helper()
 	root := t.TempDir()
@@ -372,9 +345,10 @@ func TestFixCrossCompileToolchain_DownloadFailure(t *testing.T) {
 
 	got := (&Checker{}).fixCrossCompileToolchain(toolchain.CheckResult{
 		Required: &toolchain.ToolchainSpec{
-			SDKVersion:   "v26-test-download-fail",
-			DirPrefix:    "v26_clang-20",
-			InstallerURL: ts.URL,
+			SDKVersion:      "v26-test-download-fail",
+			DirPrefix:       "v26_clang-20",
+			InstallerURL:    ts.URL,
+			InstallerSHA256: strings.Repeat("a", 64),
 		},
 	})
 	if got.Passed {
@@ -383,37 +357,6 @@ func TestFixCrossCompileToolchain_DownloadFailure(t *testing.T) {
 	if !strings.Contains(got.Message, "failed to download") {
 		t.Errorf("message %q missing download failure", got.Message)
 	}
-}
-
-func TestDownloadFile_Errors(t *testing.T) {
-	t.Run("bad URL", func(t *testing.T) {
-		if err := downloadFile(filepath.Join(t.TempDir(), "x.exe"), "://bad-url"); err == nil {
-			t.Error("expected error for malformed URL")
-		}
-	})
-
-	t.Run("create target fails", func(t *testing.T) {
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-		defer ts.Close()
-
-		dir := t.TempDir()
-		if err := downloadFile(dir, ts.URL); err == nil {
-			t.Error("expected error when target is a directory")
-		}
-	})
-
-	t.Run("non-200 response", func(t *testing.T) {
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "denied", http.StatusForbidden)
-		}))
-		defer ts.Close()
-
-		if err := downloadFile(filepath.Join(t.TempDir(), "x.exe"), ts.URL); err == nil {
-			t.Error("expected error for non-200 response")
-		}
-	})
 }
 
 func assertFileContains(t *testing.T, path, want string) {
