@@ -29,7 +29,7 @@ func TestMaskingWriterEquivalenceProperty(t *testing.T) {
 		"123456789012.d", "kr.ecr.us-east-1.amazonaws.com/x\n",
 		"arn:aws:gamelift:us-east-1:123456789012", ":fleet/y\n",
 	}
-	// #nosec G404 -- fixed-seed PRNG generates deterministic test input, not security values //nolint:gosec
+	// #nosec G404 -- fixed-seed PRNG generates deterministic test input, not security values
 	rng := rand.New(rand.NewSource(1))
 	for iter := 0; iter < 5000; iter++ {
 		var full strings.Builder

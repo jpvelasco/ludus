@@ -90,6 +90,6 @@ func backoffDelay(attempt int, baseDelay, maxDelay time.Duration) time.Duration 
 	}
 	// Full jitter: uniform random in [delay/2, delay]
 	half := delay / 2
-	jitter := time.Duration(rand.Int64N(int64(half) + 1)) // #nosec G404 -- jitter for backoff timing, not security //nolint:gosec
+	jitter := time.Duration(rand.Int64N(int64(half) + 1)) // #nosec G404 -- jitter for backoff timing, not security
 	return half + jitter
 }

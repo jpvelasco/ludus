@@ -35,7 +35,7 @@ func (b *DockerGameBuilder) zenDDCArgs() ([]string, error) {
 	if b.opts.DDCZenPath == "" {
 		return nil, fmt.Errorf("DDC mode is %q but no zen path configured; set ddc.zenPath in ludus.yaml or use --ddc none", ddc.ModeZen)
 	}
-	if err := os.MkdirAll(b.opts.DDCZenPath, 0755); err != nil { //nolint:gosec // user-configured path
+	if err := os.MkdirAll(b.opts.DDCZenPath, 0755); err != nil {
 		return nil, fmt.Errorf("creating DDC zen directory: %w", err)
 	}
 	fmt.Printf("DDC: zen (ZenStore at %s)\n", b.opts.DDCZenPath)

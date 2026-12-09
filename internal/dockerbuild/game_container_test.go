@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -172,5 +173,83 @@ func TestRunBuildContainerRunFailure(t *testing.T) {
 	err := b.runBuildContainer(context.Background(), t.TempDir(), "#!/bin/bash\necho hi\n", "docker game build")
 	if err == nil || !strings.Contains(err.Error(), "docker game build failed") {
 		t.Fatalf("runBuildContainer() error = %v, want 'docker game build failed'", err)
+	}
+}
+
+func TestWriteScriptFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		tmpdir  func(t *testing.T) string
+		wantErr string
+	}{
+		{"writes a world-readable copy", func(t *testing.T) string { return t.TempDir() }, ""},
+		{"temp dir missing", func(t *testing.T) string { return filepath.Join(t.TempDir(), "gone") }, "creating temp preamble script"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setTempDir(t, tt.tmpdir(t))
+			path, err := writeScriptFile("preamble", "echo hi\n")
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(path)
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != "echo hi\n" {
+				t.Errorf("content = %q, %v", got, err)
+			}
+			if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
+				t.Errorf("mode = %v, %v; the container's non-root user must be able to read it", info.Mode(), err)
+			}
+		})
+	}
+}
+
+// setTempDir points os.TempDir at dir on every platform (Windows reads TMP and TEMP).
+func setTempDir(t *testing.T, dir string) {
+	t.Helper()
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(k, dir)
+	}
+}
+
+func TestRunBuildContainerScriptFileFailures(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, dir string)
+		wantErr string
+	}{
+		{"preamble cannot be created", func(t *testing.T, dir string) { setTempDir(t, filepath.Join(dir, "gone")) }, "creating temp preamble script"},
+		{"build script chmod fails", func(t *testing.T, dir string) {
+			orig := chmodScript
+			t.Cleanup(func() { chmodScript = orig })
+			chmodScript = func(name string, mode os.FileMode) error {
+				if strings.Contains(filepath.Base(name), "ludus-build-") {
+					return os.ErrPermission
+				}
+				return orig(name, mode)
+			}
+		}, "writing build script"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			setTempDir(t, dir)
+			tt.setup(t, dir)
+			b := NewDockerGameBuilder(DockerGameOptions{}, runner.NewRunner(false, true))
+
+			err := b.runBuildContainer(context.Background(), t.TempDir(), "echo hi", "test")
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, "ludus-*.sh")); len(left) != 0 {
+				t.Errorf("temp scripts left behind: %v", left)
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package dockerbuild
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,48 +41,51 @@ func (b *DockerGameBuilder) runClientBuildContainer(ctx context.Context, outputD
 	return b.runBuildContainer(ctx, outputDir, buildScript, cli+" client build")
 }
 
+// chmodScript is os.Chmod, replaceable so tests can exercise the failure path.
+var chmodScript = os.Chmod
+
+// writeScriptFile writes content to a temp script the container's non-root
+// user can read, and returns its path. The caller removes it.
+func writeScriptFile(kind, content string) (string, error) {
+	f, err := os.CreateTemp("", "ludus-"+kind+"-*.sh")
+	if err != nil {
+		return "", fmt.Errorf("creating temp %s script: %w", kind, err)
+	}
+	_, writeErr := f.WriteString(content)
+	closeErr := f.Close()
+	// #nosec G302 -- 0644 intentional: container non-root user must read this file
+	chmodErr := chmodScript(f.Name(), 0o644)
+	if err := errors.Join(writeErr, closeErr, chmodErr); err != nil {
+		_ = os.Remove(f.Name())
+		return "", fmt.Errorf("writing %s script: %w", kind, err)
+	}
+	return f.Name(), nil
+}
+
 // runBuildContainer mounts a preamble script and a build script into a container.
 // The preamble runs as root (installs deps, creates non-root user), then re-execs
 // the build script as the ue user via su -p.
 func (b *DockerGameBuilder) runBuildContainer(ctx context.Context, outputDir, script, label string) error {
 	preamble := b.scriptPreamble()
 
-	preambleFile, err := os.CreateTemp("", "ludus-preamble-*.sh")
+	preambleFile, err := writeScriptFile("preamble", preamble)
 	if err != nil {
-		return fmt.Errorf("creating temp preamble script: %w", err)
+		return err
 	}
-	defer os.Remove(preambleFile.Name())
+	defer os.Remove(preambleFile)
 
-	if _, err := preambleFile.WriteString(preamble); err != nil {
-		preambleFile.Close()
-		return fmt.Errorf("writing preamble script: %w", err)
-	}
-	preambleFile.Close()
-	if err := os.Chmod(preambleFile.Name(), 0644); err != nil { // #nosec G302 -- 0644 intentional: container non-root user must read this file //nolint:gosec
-		return fmt.Errorf("chmod preamble script: %w", err)
-	}
-
-	buildFile, err := os.CreateTemp("", "ludus-build-*.sh")
+	buildFile, err := writeScriptFile("build", script)
 	if err != nil {
-		return fmt.Errorf("creating temp build script: %w", err)
+		return err
 	}
-	defer os.Remove(buildFile.Name())
-
-	if _, err := buildFile.WriteString(script); err != nil {
-		buildFile.Close()
-		return fmt.Errorf("writing build script: %w", err)
-	}
-	buildFile.Close()
-	if err := os.Chmod(buildFile.Name(), 0644); err != nil { // #nosec G302 -- 0644 intentional: container non-root user must read this file //nolint:gosec
-		return fmt.Errorf("chmod build script: %w", err)
-	}
+	defer os.Remove(buildFile)
 
 	args := []string{
 		"run", "--rm",
 		"--platform", "linux/amd64", // game builds run on forced amd64 engine image; arm64 is cross inside via UAT flags
 		"-v", fmt.Sprintf("%s:/output", outputDir),
-		"-v", fmt.Sprintf("%s:/preamble.sh:ro", preambleFile.Name()),
-		"-v", fmt.Sprintf("%s:/build.sh:ro", buildFile.Name()),
+		"-v", fmt.Sprintf("%s:/preamble.sh:ro", preambleFile),
+		"-v", fmt.Sprintf("%s:/build.sh:ro", buildFile),
 	}
 	args = append(args, shmSizeArgs(b.opts.ShmSize)...)
 
