@@ -6,6 +6,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -114,11 +116,23 @@ func isolateUserCache(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 }
 
-func testToolchainCheck(t *testing.T, archiveURL string) toolchain.CheckResult {
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func testToolchainCheck(t *testing.T, archiveURL, archiveSHA256 string) toolchain.CheckResult {
 	t.Helper()
 	isolateUserCache(t)
-	spec := &toolchain.ToolchainSpec{SDKVersion: uniqueSDKVersion(t), DirPrefix: "v26_clang-20", LinuxArchiveURL: archiveURL}
+	spec := &toolchain.ToolchainSpec{SDKVersion: uniqueSDKVersion(t), DirPrefix: "v26_clang-20", LinuxArchiveURL: archiveURL, LinuxArchiveSHA256: archiveSHA256}
 	return toolchain.CheckResult{Required: spec}
+}
+
+// servedToolchainCheck serves a built archive and pins its real checksum.
+func servedToolchainCheck(t *testing.T, entries []tarEntry) toolchain.CheckResult {
+	t.Helper()
+	body := buildArchive(t, entries)
+	return testToolchainCheck(t, serveBytes(t, body)+archiveName(), sha256Hex(body))
 }
 
 func cachePathOf(t *testing.T, spec *toolchain.ToolchainSpec) string {
@@ -132,7 +146,7 @@ func cachePathOf(t *testing.T, spec *toolchain.ToolchainSpec) string {
 
 func installFrom(t *testing.T, root string, entries []tarEntry) (CheckResult, toolchain.CheckResult) {
 	t.Helper()
-	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, entries))+archiveName())
+	tc := servedToolchainCheck(t, entries)
 	return installUnixCrossCompileToolchain(root, tc), tc
 }
 
@@ -158,10 +172,39 @@ func TestInstallUnixCrossCompileToolchain_DownloadFailure(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 
-	got := installUnixCrossCompileToolchain(t.TempDir(), testToolchainCheck(t, ts.URL+archiveName()))
+	got := installUnixCrossCompileToolchain(t.TempDir(), testToolchainCheck(t, ts.URL+archiveName(), sha256Hex([]byte("x"))))
 	if got.Passed || !strings.Contains(got.Message, "failed to download") {
 		t.Fatalf("got %+v, want download failure", got)
 	}
+}
+
+// A toolchain with no pinned checksum must never be downloaded, let alone
+// extracted into the engine tree (#868).
+func TestInstallUnixCrossCompileToolchain_RefusesWithoutChecksum(t *testing.T) {
+	hits := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits++ }))
+	t.Cleanup(ts.Close)
+
+	tc := testToolchainCheck(t, ts.URL+archiveName(), "")
+	got := installUnixCrossCompileToolchain(t.TempDir(), tc)
+	if got.Passed || !strings.Contains(got.Message, "pin its SHA-256") {
+		t.Fatalf("got %+v, want a refusal that says to pin the SHA-256", got)
+	}
+	if hits != 0 {
+		t.Errorf("server contacted %d times without a checksum", hits)
+	}
+}
+
+func TestInstallUnixCrossCompileToolchain_RejectsChecksumMismatch(t *testing.T) {
+	body := buildArchive(t, linuxToolchainEntries(testToolchainDir+"/"))
+	tc := testToolchainCheck(t, serveBytes(t, body)+archiveName(), sha256Hex([]byte("a different archive")))
+	root := t.TempDir()
+	got := installUnixCrossCompileToolchain(root, tc)
+	if got.Passed || !strings.Contains(got.Message, "SHA-256 mismatch") {
+		t.Fatalf("got %+v, want checksum mismatch failure", got)
+	}
+	assertExists(t, cachePathOf(t, tc.Required), false)
+	assertSDKDirEntries(t, root, nil)
 }
 
 // The native archive nests everything under a version folder; a flat layout
@@ -217,7 +260,7 @@ func TestInstallUnixCrossCompileToolchain_ExtractFailures(t *testing.T) {
 			if body == nil {
 				body = buildArchive(t, tt.entries)
 			}
-			tc := testToolchainCheck(t, serveBytes(t, body)+archiveName())
+			tc := testToolchainCheck(t, serveBytes(t, body)+archiveName(), sha256Hex(body))
 
 			got := installUnixCrossCompileToolchain(root, tc)
 			if got.Passed || !strings.Contains(got.Message, tt.want) {
@@ -230,7 +273,8 @@ func TestInstallUnixCrossCompileToolchain_ExtractFailures(t *testing.T) {
 }
 
 func TestInstallUnixCrossCompileToolchain_UnexpectedArchiveName(t *testing.T) {
-	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+"/native-linux-something-else.tar.gz")
+	body := buildArchive(t, linuxToolchainEntries(""))
+	tc := testToolchainCheck(t, serveBytes(t, body)+"/native-linux-something-else.tar.gz", sha256Hex(body))
 
 	got := installUnixCrossCompileToolchain(t.TempDir(), tc)
 	if got.Passed || !strings.Contains(got.Message, "does not match") {
@@ -320,7 +364,7 @@ func TestCachedArchivePath_NoUserCacheDirectory(t *testing.T) {
 // never followed or extracted.
 func TestInstallUnixCrossCompileToolchain_IgnoresSymlinkedCacheEntry(t *testing.T) {
 	root := t.TempDir()
-	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+archiveName())
+	tc := servedToolchainCheck(t, linuxToolchainEntries(""))
 	decoy := filepath.Join(t.TempDir(), "decoy.tar.gz")
 	if err := os.WriteFile(decoy, []byte("decoy"), 0o600); err != nil {
 		t.Fatal(err)
@@ -346,7 +390,7 @@ func TestInstallUnixCrossCompileToolchain_ReusesCachedArchive(t *testing.T) {
 		http.Error(w, "must not be called", http.StatusInternalServerError)
 	}))
 	t.Cleanup(ts.Close)
-	tc := testToolchainCheck(t, ts.URL+archiveName())
+	tc := testToolchainCheck(t, ts.URL+archiveName(), sha256Hex([]byte("x")))
 	cached := cachePathOf(t, tc.Required)
 	if err := os.WriteFile(cached, buildArchive(t, linuxToolchainEntries(testToolchainDir+"/")), 0o600); err != nil {
 		t.Fatal(err)
@@ -360,7 +404,7 @@ func TestInstallUnixCrossCompileToolchain_ReusesCachedArchive(t *testing.T) {
 }
 
 func TestInstallUnixCrossCompileToolchain_CannotCreateToolchainDirectory(t *testing.T) {
-	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+archiveName())
+	tc := servedToolchainCheck(t, linuxToolchainEntries(""))
 	notADir := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(notADir, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -373,7 +417,7 @@ func TestInstallUnixCrossCompileToolchain_CannotCreateToolchainDirectory(t *test
 }
 
 func TestInstallUnixCrossCompileToolchain_NoUserCacheDirectory(t *testing.T) {
-	tc := testToolchainCheck(t, serveBytes(t, buildArchive(t, linuxToolchainEntries("")))+archiveName())
+	tc := servedToolchainCheck(t, linuxToolchainEntries(""))
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CACHE_HOME", "")
 

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 
+	"github.com/jpvelasco/ludus/internal/download"
 	"github.com/jpvelasco/ludus/internal/powershell"
 	"github.com/jpvelasco/ludus/internal/retry"
 	"github.com/jpvelasco/ludus/internal/runner"
@@ -170,9 +171,7 @@ func downloadWrapperSource(ctx context.Context, r *runner.Runner, cacheDir strin
 	// Download the GameLift Server SDK if not already present
 	if _, err := os.Stat(sdkZip); err != nil {
 		fmt.Println("  Downloading GameLift Server SDK...")
-		if err := retry.Do(ctx, retry.Default(), func() error {
-			return r.RunInDir(ctx, cacheDir, "curl", "-fsSL", serverSDKURL, "-o", sdkZip)
-		}); err != nil {
+		if err := downloadServerSDK(ctx, r, sdkZip); err != nil {
 			return fmt.Errorf("downloading server SDK: %w", err)
 		}
 	}
@@ -191,6 +190,20 @@ func downloadWrapperSource(ctx context.Context, r *runner.Runner, cacheDir strin
 	}
 
 	return nil
+}
+
+// downloadServerSDK fetches the pinned server SDK through the verified-download
+// helper, retrying transient failures. A dry run makes no request.
+func downloadServerSDK(ctx context.Context, r *runner.Runner, sdkZip string) error {
+	if r.DryRun {
+		return nil
+	}
+	return fetchWithRetry(ctx, download.Request{URL: serverSDKURL, Dst: sdkZip, SHA256: serverSDKSHA256})
+}
+
+// fetchWithRetry downloads req, retrying transient failures.
+func fetchWithRetry(ctx context.Context, req download.Request) error {
+	return retry.Do(ctx, retry.Default(), func() error { return download.Verified(ctx, req) })
 }
 
 func verifyServerSDKChecksum(sdkZip, expected string) error {

@@ -5,12 +5,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/jpvelasco/ludus/internal/download"
 	"github.com/jpvelasco/ludus/internal/runner"
 )
 
@@ -246,5 +249,75 @@ func TestExtractSDKDryRun(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), want) {
 		t.Errorf("extractSDK() output = %q, want %q command", output.String(), want)
+	}
+}
+
+func TestDownloadServerSDKDryRunMakesNoRequest(t *testing.T) {
+	zip := filepath.Join(t.TempDir(), "sdk.zip")
+	if err := downloadServerSDK(context.Background(), &runner.Runner{DryRun: true}, zip); err != nil {
+		t.Fatalf("downloadServerSDK() dry run error = %v", err)
+	}
+	if _, err := os.Stat(zip); !os.IsNotExist(err) {
+		t.Errorf("dry run created %s (stat err = %v)", zip, err)
+	}
+}
+
+// A dry run walks the whole cross-build path: the SDK step makes no request,
+// the build commands are not executed, and the config template is still copied.
+func TestBuildWrapperCrossDryRun(t *testing.T) {
+	cacheDir := t.TempDir()
+	srcDir := filepath.Join(cacheDir, "src")
+	for _, dir := range []string{
+		filepath.Join(srcDir, "ext", "gamelift-servers-server-sdk"),
+		filepath.Join(srcDir, "template"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	template := filepath.Join(srcDir, "template", "template-managed-containers-config.yaml")
+	if err := os.WriteFile(template, []byte("config: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := buildWrapperCross(context.Background(), runner.NewRunner(false, true), cacheDir, "linux", "arm64"); err != nil {
+		t.Fatalf("buildWrapperCross() error = %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(BinaryPath(cacheDir, "linux", "arm64")), "config.yaml"))
+	if err != nil || string(got) != "config: true\n" {
+		t.Fatalf("config template not copied: %q, %v", got, err)
+	}
+}
+
+func TestBuildWrapperBinaryMissingTemplate(t *testing.T) {
+	err := buildWrapperBinary(context.Background(), runner.NewRunner(false, true), t.TempDir(), "linux", "arm64")
+	if err == nil || !strings.Contains(err.Error(), "reading config template") {
+		t.Fatalf("buildWrapperBinary() error = %v, want a missing-template error", err)
+	}
+}
+
+func TestFetchWithRetryRecoversFromTransientFailure(t *testing.T) {
+	payload := []byte("sdk archive")
+	sum := sha256.Sum256(payload)
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests++; requests == 1 {
+			http.Error(w, "try again", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	dst := filepath.Join(t.TempDir(), "sdk.zip")
+	err := fetchWithRetry(context.Background(), download.Request{URL: srv.URL, Dst: dst, SHA256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatalf("fetchWithRetry() error = %v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded content = %q, %v", got, err)
+	}
+	if requests != 2 {
+		t.Errorf("requests = %d, want 2 (one failure, one retry)", requests)
 	}
 }

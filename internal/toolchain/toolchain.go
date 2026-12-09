@@ -22,11 +22,16 @@ type ToolchainSpec struct {
 	ClangMajor   int    // e.g. 18
 	DirPrefix    string // e.g. "v25_clang-18" — used for directory matching
 	InstallerURL string // Windows cross-compile toolchain installer URL
+	// InstallerSHA256 pins the installer's SHA-256. Downloads fail closed
+	// without it; Authenticode verification (SignerIdentity) still runs too.
+	InstallerSHA256 string
 	// LinuxArchiveURL is the Linux-hosted toolchain Epic's SetupToolchain.sh
 	// installs. InstallerURL holds Windows binaries and must never be
 	// extracted into a Linux host's SDK tree (#858).
 	LinuxArchiveURL string
-	SignerIdentity  string // Expected Authenticode publisher for the Windows installer
+	// LinuxArchiveSHA256 pins the Linux archive's SHA-256; required to download.
+	LinuxArchiveSHA256 string
+	SignerIdentity     string // Expected Authenticode publisher for the Windows installer
 }
 
 // CheckResult holds the outcome of a toolchain check.
@@ -46,20 +51,21 @@ const epicGamesSignerIdentity = "Epic Games Inc."
 // Engine/Config/Linux/Linux_SDK.json at the 5.7.3 and 5.8.0 release tags. Shared
 // here so the URL/clang values can never drift between the two versions.
 var v26Toolchain = ToolchainSpec{
-	SDKVersion:     "v26",
-	ClangMajor:     20,
-	DirPrefix:      "v26_clang-20",
-	InstallerURL:   "https://cdn.unrealengine.com/CrossToolchain_Linux/v26_clang-20.1.8-rockylinux8.exe",
-	SignerIdentity: epicGamesSignerIdentity,
-
-	LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v26_clang-20.1.8-rockylinux8.tar.gz",
+	SDKVersion:         "v26",
+	ClangMajor:         20,
+	DirPrefix:          "v26_clang-20",
+	InstallerURL:       "https://cdn.unrealengine.com/CrossToolchain_Linux/v26_clang-20.1.8-rockylinux8.exe",
+	InstallerSHA256:    "02dee9f48cc65c5abbc9cc429271115f1cce68ebcef632db42ba4b5c9dbe2088",
+	SignerIdentity:     epicGamesSignerIdentity,
+	LinuxArchiveURL:    "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v26_clang-20.1.8-rockylinux8.tar.gz",
+	LinuxArchiveSHA256: "6eef42679b744cdcb50276f2d7cff0a51f7ddd632960e06bfbc3f6b9508ef615",
 }
 
 // toolchainMap maps engine major.minor versions to their required toolchain.
 var toolchainMap = map[string]ToolchainSpec{
-	"5.4": {SDKVersion: "v22", ClangMajor: 16, DirPrefix: "v22_clang-16", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v22_clang-16.0.6-centos7.exe", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v22_clang-16.0.6-centos7.tar.gz", SignerIdentity: epicGamesSignerIdentity},
-	"5.5": {SDKVersion: "v23", ClangMajor: 18, DirPrefix: "v23_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v23_clang-18.1.0-rockylinux8.exe", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v23_clang-18.1.0-rockylinux8.tar.gz", SignerIdentity: epicGamesSignerIdentity},
-	"5.6": {SDKVersion: "v25", ClangMajor: 18, DirPrefix: "v25_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v25_clang-18.1.0-rockylinux8.exe", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v25_clang-18.1.0-rockylinux8.tar.gz", SignerIdentity: epicGamesSignerIdentity},
+	"5.4": {SDKVersion: "v22", ClangMajor: 16, DirPrefix: "v22_clang-16", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v22_clang-16.0.6-centos7.exe", InstallerSHA256: "1eeeec120484c7c7fc3487a6f71695e3f41184171d48bc1f43440a4a90dd2516", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v22_clang-16.0.6-centos7.tar.gz", LinuxArchiveSHA256: "ee7888e5e4209402c8d795fbec91a238ecd5de0d284422f77c5adfc0d15929be", SignerIdentity: epicGamesSignerIdentity},
+	"5.5": {SDKVersion: "v23", ClangMajor: 18, DirPrefix: "v23_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v23_clang-18.1.0-rockylinux8.exe", InstallerSHA256: "5818d77761b2a88a52d1b58ecb2c36ffd6cf69bbf15f87c19e286cbf18579245", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v23_clang-18.1.0-rockylinux8.tar.gz", LinuxArchiveSHA256: "048ad147d66e45b9dcfcbc986770f8df1ccbf94de11480877e72d2b3b1b48087", SignerIdentity: epicGamesSignerIdentity},
+	"5.6": {SDKVersion: "v25", ClangMajor: 18, DirPrefix: "v25_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v25_clang-18.1.0-rockylinux8.exe", InstallerSHA256: "c1c7798900b434502091629ada194ac38ccf8b13a94e0d81f8c464e0c87d03f7", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v25_clang-18.1.0-rockylinux8.tar.gz", LinuxArchiveSHA256: "9a6f65a1b14fc6e5d2268824099af936beea794f632c22eb9bccc8a8dd4f197c", SignerIdentity: epicGamesSignerIdentity},
 	"5.7": v26Toolchain,
 	"5.8": v26Toolchain,
 }

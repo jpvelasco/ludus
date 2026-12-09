@@ -13,8 +13,14 @@ linters:
     - unconvert
     - gosec
     - dupl
+    - noctx
+    - forbidigo
 
   settings:
+    forbidigo:
+      forbid:
+        - pattern: '^http\.(Get|Head|Post|PostForm|DefaultClient)$'
+          msg: "unverified download; fetch files with download.Verified (internal/download), which requires a pinned SHA-256 and a context"
     gosec:
       excludes:
         - G104 # unhandled errors — intentional for best-effort cleanup (os.RemoveAll)
@@ -31,6 +37,17 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
+      # noctx is enabled for HTTP requests (#868). Three exec.Command sites in
+      # internal/cache and internal/prereq predate context plumbing and are not
+      # part of that change; drop this rule once they take a context.
+      - linters:
+          - noctx
+        text: "os/exec.Command must not be called"
+      # Tests may use loopback servers and plain http directly; production code may not.
+      - linters:
+          - forbidigo
+          - noctx
+        path: _test\.go
       # Error strings starting with uppercase are proper nouns (Setup.sh, Lyra.uproject)
       - linters:
           - staticcheck
