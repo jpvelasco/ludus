@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Verification
 
 - The npm install was exercised offline on Linux x64. Live trusted-publisher npm publishing, installs on macOS, Windows, and arm64, and packaging from a real GoReleaser `artifacts.json` remain unverified for this release.
-- The Dependabot guard has fixture coverage. A live auto-merge still needs verification on an eligible Dependabot PR.
+- GitHub Actions enabled auto-merge on the grouped MCP Go SDK update from 1.8.0 to 1.9.0, and GitHub squash-merged it (#902). The guard refused the update that touched the release workflow (#903).
 
 ## [0.12.0] - 2026-11-27
 
