@@ -56,31 +56,39 @@ func TestViolation(t *testing.T) {
 
 func TestRepositorySuppressions(t *testing.T) {
 	repo := os.DirFS(filepath.Join("..", ".."))
-	err := fs.WalkDir(repo, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if name := d.Name(); name == ".git" || name == ".tmp" || name == "node_modules" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || path == "internal/lintpolicy/lintpolicy_test.go" {
-			return nil
-		}
+	files, err := goSources(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
 		src, err := fs.ReadFile(repo, path)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(src), "\n") {
 			if msg := violation(line); msg != "" {
 				t.Errorf("%s:%d: %s", path, i+1, msg)
 			}
 		}
+	}
+}
+
+// goSources lists the repository's Go files, minus vendored or scratch
+// directories and this file, whose example lines are deliberate violations.
+func goSources(repo fs.FS) ([]string, error) {
+	skipDirs := map[string]bool{".git": true, ".tmp": true, "node_modules": true}
+	var files []string
+	err := fs.WalkDir(repo, ".", func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && skipDirs[d.Name()]:
+			return fs.SkipDir
+		case d.IsDir(), !strings.HasSuffix(path, ".go"), path == "internal/lintpolicy/lintpolicy_test.go":
+			return nil
+		}
+		files = append(files, path)
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	return files, err
 }

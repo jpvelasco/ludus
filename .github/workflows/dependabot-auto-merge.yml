@@ -1,0 +1,38 @@
+name: Dependabot auto-merge
+
+# Turns on auto-merge for Dependabot patch/minor PRs that do not touch the
+# release or npm-publish path. Auto-merge still waits for every required status
+# check, so branch protection is unchanged. The eligibility rules live in
+# .github/scripts/dependabot-auto-merge-guard.sh.
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: Enable auto-merge
+    runs-on: ubuntu-latest
+    if: github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+
+      - name: Check eligibility and enable auto-merge
+        env:
+          DEPS_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr diff "$PR_URL" --name-only | bash .github/scripts/dependabot-auto-merge-guard.sh
+          gh pr merge --auto --squash "$PR_URL"
