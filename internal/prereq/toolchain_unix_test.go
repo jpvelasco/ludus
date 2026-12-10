@@ -109,11 +109,18 @@ func archiveName() string { return "/native-linux-" + testToolchainDir + ".tar.g
 
 // isolateUserCache points the per-user cache at a temp dir so tests never
 // touch (or trust) the developer's real cache.
-func isolateUserCache(t *testing.T) {
+func isolateUserCache(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	// Ask the OS where it puts the cache: XDG_CACHE_HOME on Linux, but
+	// $HOME/Library/Caches on macOS, which ignores XDG_CACHE_HOME.
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatalf("os.UserCacheDir() error: %v", err)
+	}
+	return cache
 }
 
 func sha256Hex(b []byte) string {
@@ -319,8 +326,7 @@ func TestInstallUnixCrossCompileToolchain_LeavesUnrecognizedDirectoryAlone(t *te
 // The cached archive is extracted into the engine tree with executable bits,
 // so it must live where no other local user can plant one (shared /tmp is not).
 func TestCachedArchivePath_PrivatePerUserDirectory(t *testing.T) {
-	isolateUserCache(t)
-	cache := os.Getenv("XDG_CACHE_HOME")
+	cache := isolateUserCache(t)
 
 	got, err := cachedArchivePath(&toolchain.ToolchainSpec{SDKVersion: "v26"})
 	if err != nil {
@@ -336,8 +342,7 @@ func TestCachedArchivePath_PrivatePerUserDirectory(t *testing.T) {
 }
 
 func TestCachedArchivePath_RefusesSharedDirectory(t *testing.T) {
-	isolateUserCache(t)
-	shared := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "ludus", "toolchain")
+	shared := filepath.Join(isolateUserCache(t), "ludus", "toolchain")
 	if err := os.MkdirAll(shared, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -432,6 +437,9 @@ func TestCachedArchivePath_CannotCreateDirectory(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A file where the cache root should be, on both Linux (XDG_CACHE_HOME)
+	// and macOS ($HOME/Library/Caches).
+	t.Setenv("HOME", blocker)
 	t.Setenv("XDG_CACHE_HOME", blocker)
 
 	if _, err := cachedArchivePath(&toolchain.ToolchainSpec{SDKVersion: "v26"}); err == nil {
