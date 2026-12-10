@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.13.0] - 2026-12-09
+## [0.13.0] - 2026-12-10
 
 **Feature release.** npm installs Ludus from a platform package. Managed EC2 deployments can use a custom fleet role and S3 prefix, and build-tool downloads require a pinned SHA-256.
 
@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Repository checks.** CI scans tracked files for cloud identifiers. Lint requires a reason for each suppression and enforces a single syntax for gosec exceptions (#876, #884, #887, #899).
 - **Dependency updates.** Dependabot groups OpenTelemetry and remaining Go module updates. Eligible patch and minor PRs can request auto-merge after the guard checks every dependency and changed file. The guard excludes release and npm-publish workflows (#901).
+- **macOS CI.** Pull requests now run the macOS build and test legs, and the main ruleset requires them. They previously ran only after merge, so a macOS-only test failure sat on main unnoticed; the macOS toolchain cache tests now resolve the per-OS cache directory (#906, #907).
 
 ### Verification
 
