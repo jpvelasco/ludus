@@ -7,9 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
+**Feature release.** npm installs Ludus from a platform package. Managed EC2 deployments can use a custom fleet role and S3 prefix, and build-tool downloads require a pinned SHA-256.
+
+### Added
+
+- **Managed EC2 in shared AWS accounts.** Set the fleet role name, IAM path, and permissions boundary under `ec2fleet.iam`, and choose the build prefix with `ec2fleet.s3Prefix`. The fleet role's read access is scoped to the configured bucket and prefix. `ludus deploy ec2 --dry-run` shows the resolved settings (#895).
+
 ### Changed
 
-- **npm ships the binary as per-platform optional dependencies.** `ludus-cli` no longer has a postinstall step that downloads and unpacks a release archive (the Windows ZIP path broke more than once). The binary now comes from `ludus-cli-linux-x64`, `-linux-arm64`, `-darwin-x64`, `-darwin-arm64` or `-windows-x64`, which npm installs for your platform, so installs work under `--ignore-scripts`, pnpm and `allow-scripts`. `LUDUS_SKIP_AUTO_DOWNLOAD` is gone because nothing downloads. The launcher refuses to run a binary whose version differs from its own (#867).
+- **npm installs without a postinstall script.** `ludus-cli` declares five platform packages as optional dependencies, so npm can install the binary with `--ignore-scripts`. Keep optional dependencies enabled. The launcher checks that the installed platform package version matches its own. The former `LUDUS_SKIP_AUTO_DOWNLOAD` setting is obsolete (#900).
+- **Verified downloads.** Ludus checks pinned SHA-256 digests for the Unreal toolchain, GameLift SDK, and GitHub Actions runner before using the downloaded files (#897, #898).
+
+### Fixed
+
+- **Configuration edits.** `ludus config set`, the setup wizard, and MCP DDC updates preserve YAML key casing, order, and comments, including the case of user-defined AWS tags (#886).
+- **Linux toolchain installation.** `ludus init --fix` installs the Linux-hosted compiler on Linux. It detects and replaces Windows-hosted toolchains left by earlier versions (#891).
+- **CloudFormation failures.** Stack deployment stops polling on failed terminal states, reports the failed resource and reason when available, and explains when a stack must be deleted before retrying (#892).
+- **GameLift Anywhere launch failures.** Deployment checks the wrapper's named AWS profile before creating resources. If the server fails to start, rollback preserves the launch log and configuration for diagnosis (#893, #894).
+- **Deployment previews and diagnostics.** Anywhere and stack dry runs show their resolved plans. The doctor skips host toolchain and build-artifact checks for container backends, and destroy previews identify an unrecorded fleet (#896).
+
+### Other
+
+- **Repository checks.** CI scans tracked files for cloud identifiers. Lint requires a reason for each suppression and enforces a single syntax for gosec exceptions (#876, #884, #887, #899).
+- **Dependency updates.** Dependabot groups OpenTelemetry and remaining Go module updates. Eligible patch and minor PRs can request auto-merge after the guard checks every dependency and changed file. The guard excludes release and npm-publish workflows (#901).
+- **macOS CI.** Pull requests now run the macOS build and test legs, and the main ruleset requires them. They previously ran only after merge, so a macOS-only test failure sat on main unnoticed; the macOS toolchain cache tests now resolve the per-OS cache directory (#906, #907).
+
+### Verification
+
+- The npm install was exercised offline on Linux x64. Live trusted-publisher npm publishing, installs on macOS, Windows, and arm64, and packaging from a real GoReleaser `artifacts.json` remain unverified for this release.
+- GitHub Actions enabled auto-merge on the grouped MCP Go SDK update from 1.8.0 to 1.9.0, and GitHub squash-merged it (#902). The guard refused the update that touched the release workflow (#903).
 
 ## [0.12.0] - 2026-11-27
 
@@ -822,7 +850,8 @@ Initial public release.
 [0.1.4]: https://github.com/jpvelasco/ludus/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jpvelasco/ludus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.1.2
-[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.0
 [0.12.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.12.0
 [0.11.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.11.1
 [0.11.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.11.0
