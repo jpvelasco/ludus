@@ -13,10 +13,14 @@ function binaryName(platform) {
   return platform === "win32" ? "ludus.exe" : "ludus";
 }
 
+// Node reports Windows as "win32", but npm rejects a "win32" package name as
+// spam, so the Windows package is named "windows".
+const PACKAGE_OS = { win32: "windows" };
+
 // The platform package must be one the launcher declares, so an arbitrary
 // installed package can never be resolved and executed.
 function platformPackage(platform, arch, optionalDependencies) {
-  const name = `ludus-cli-${platform}-${arch}`;
+  const name = `ludus-cli-${PACKAGE_OS[platform] ?? platform}-${arch}`;
   return Object.hasOwn(optionalDependencies || {}, name) ? name : undefined;
 }
 

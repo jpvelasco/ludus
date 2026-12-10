@@ -23,7 +23,8 @@ test("platform packages match the launcher's optional dependencies", () => {
 
   for (const dir of dirs) {
     const pkg = readPackage(path.join(packagesDir, dir, "package.json"));
-    const [, platform, arch] = dir.match(/^ludus-cli-([a-z0-9]+)-([a-z0-9]+)$/);
+    const [, pkgOs, arch] = dir.match(/^ludus-cli-([a-z0-9]+)-([a-z0-9]+)$/);
+    const platform = pkgOs === "windows" ? "win32" : pkgOs;
     assert.equal(pkg.name, dir);
     assert.equal(pkg.version, main.optionalDependencies[dir]);
     assert.deepEqual(pkg.os, [platform]);
