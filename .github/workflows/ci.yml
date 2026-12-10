@@ -54,10 +54,11 @@ jobs:
   build:
     name: Build
     strategy:
-      # Full 3-OS matrix on push to the default branch; PRs skip macOS (10x minutes
-      # on the free tier) — Linux + Windows already cover the cross-platform risk.
+      # Full 3-OS matrix on PRs and pushes: macOS resolves paths differently
+      # (e.g. os.UserCacheDir ignores XDG_CACHE_HOME), and a macOS-only break
+      # that only ran after merge left main red (#906).
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -71,9 +72,9 @@ jobs:
     name: Test
     strategy:
       fail-fast: false  # one leg failing must not cancel the others' coverage uploads
-      # Full 3-OS matrix on push to the default branch; PRs skip macOS to conserve minutes.
+      # Full 3-OS matrix on PRs and pushes; see the build job for why macOS runs on PRs.
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
