@@ -184,9 +184,6 @@ provides coverage through the `codacy-upload` job in
    default-branch run. Codacy receives no PR coverage reports; its PR checks
    cover static analysis. Codecov receives tokenless public-PR reports from
    the test job and computes patch coverage against the default-branch report.
-   If migrating from the old forwarder, manually remove
-   `.github/workflows/codacy-coverage.yml` after configuring this replacement.
-   `apply` updates and creates files; it never deletes existing workflows.
 4. **Code patterns:** enable the tools that fit the repo's stack (e.g. Revive
    for Go) and disable noise (e.g. Trivy/Checkov where the repo has no
    container/IaC files). Tools enabled by an org AI Policy cannot be disabled
