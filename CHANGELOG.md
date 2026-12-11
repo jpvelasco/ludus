@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-11
+
+**Patch release.** This release packages Ludus for npm and updates the Go toolchain and networking dependencies.
+
+### Fixed
+
+- **npm distribution.** The v0.13.0 publish stopped at the first platform package. All five platform packages now trust the GitHub release workflow.
+- **HTTP and multipart handling.** Release binaries use Go 1.26.12 and `golang.org/x/net` v0.64.0, which include the fixes flagged by the release vulnerability scan. Building Ludus from source now requires Go 1.26.12 or later.
+
 ## [0.13.0] - 2026-12-10
 
 **Feature release.** npm installs Ludus from a platform package. Managed EC2 deployments can use a custom fleet role and S3 prefix, and build-tool downloads require a pinned SHA-256.
@@ -850,7 +859,8 @@ Initial public release.
 [0.1.4]: https://github.com/jpvelasco/ludus/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jpvelasco/ludus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.1.2
-[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.1
 [0.13.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.0
 [0.12.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.12.0
 [0.11.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.11.1
