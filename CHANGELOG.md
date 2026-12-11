@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.13.1] - 2026-12-11
 
-**Patch release.** This release packages the v0.13.0 CLI for npm.
+**Patch release.** This release packages Ludus for npm and updates the Go toolchain and networking dependencies.
 
 ### Fixed
 
 - **npm distribution.** The v0.13.0 publish stopped at the first platform package. All five platform packages now trust the GitHub release workflow.
+- **HTTP and multipart handling.** Release binaries use Go 1.26.12 and `golang.org/x/net` v0.64.0, which include the fixes flagged by the release vulnerability scan. Building Ludus from source now requires Go 1.26.12 or later.
 
 ## [0.13.0] - 2026-12-10
 
