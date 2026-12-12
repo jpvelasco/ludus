@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-12
+
+**Patch release.** Updates the Go dependencies used by Ludus and restores macOS coverage reporting.
+
+### Fixed
+
+- **macOS coverage.** CI uses Python 3.13 for the Codecov uploader so macOS reports reach Codecov alongside Ubuntu and Windows reports (#916).
+
+### Other
+
+- **Go dependencies.** Updated the AWS SDK for Go v2 to 1.49.1, the GameLift client to 1.69.4, the MCP Go SDK to 1.9.1, and OpenTelemetry to 1.48.0 (#910, #911, #912).
+- **Coverage refresh.** Maintainers can run CI manually on `main` to refresh Codecov and Codacy reports. The obsolete standalone Codacy workflow was removed (#909, #914).
+- **CLI internals.** Simplified CLI initialization and the Windows cross-compilation toolchain installer check (#913).
+
 ## [0.13.1] - 2026-12-11
 
 **Patch release.** This release packages Ludus for npm and updates the Go toolchain and networking dependencies.
@@ -859,7 +873,8 @@ Initial public release.
 [0.1.4]: https://github.com/jpvelasco/ludus/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jpvelasco/ludus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.1.2
-[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.13.2...HEAD
+[0.13.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.2
 [0.13.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.1
 [0.13.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.0
 [0.12.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.12.0
