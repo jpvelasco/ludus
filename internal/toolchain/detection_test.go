@@ -236,57 +236,23 @@ func TestCheckToolchainWindowsNoRoot(t *testing.T) {
 	}
 }
 
+type linuxToolchainTest struct {
+	name       string
+	version    string
+	setupDirs  []string
+	wantFound  bool
+	wantPrefix string
+}
+
 func TestLinuxToolchainPath(t *testing.T) {
-	tests := []struct {
-		name       string
-		version    string
-		setupDirs  []string
-		wantFound  bool
-		wantPrefix string
-	}{
-		{
-			name:       "5.7 toolchain present",
-			version:    "5.7",
-			setupDirs:  []string{"v26_clang-20.1.8-rockylinux8"},
-			wantFound:  true,
-			wantPrefix: "v26_clang-20",
-		},
-		{
-			name:       "5.8 toolchain present (shares v26 with 5.7)",
-			version:    "5.8",
-			setupDirs:  []string{"v26_clang-20.1.8-rockylinux8"},
-			wantFound:  true,
-			wantPrefix: "v26_clang-20",
-		},
-		{
-			name:       "5.6 toolchain present",
-			version:    "5.6",
-			setupDirs:  []string{"v25_clang-18.1.0-rockylinux8"},
-			wantFound:  true,
-			wantPrefix: "v25_clang-18",
-		},
-		{
-			name:       "patch version resolves to its major.minor toolchain",
-			version:    "5.8.4",
-			setupDirs:  []string{"v26_clang-20.1.8-rockylinux8"},
-			wantFound:  true,
-			wantPrefix: "v26_clang-20",
-		},
-		{
-			name:      "toolchain absent",
-			version:   "5.7",
-			wantFound: false,
-		},
-		{
-			name:      "unknown version returns not found",
-			version:   "4.99",
-			wantFound: false,
-		},
-		{
-			name:      "empty version returns not found",
-			version:   "",
-			wantFound: false,
-		},
+	tests := []linuxToolchainTest{
+		{"5.7 toolchain present", "5.7", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
+		{"5.8 toolchain present (shares v26 with 5.7)", "5.8", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
+		{"5.6 toolchain present", "5.6", []string{"v25_clang-18.1.0-rockylinux8"}, true, "v25_clang-18"},
+		{"patch version resolves to its major.minor toolchain", "5.8.4", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
+		{"toolchain absent", "5.7", nil, false, ""},
+		{"unknown version returns not found", "4.99", nil, false, ""},
+		{"empty version returns not found", "", nil, false, ""},
 	}
 
 	for _, tt := range tests {

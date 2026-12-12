@@ -65,88 +65,83 @@ Use --profile to manage multiple configurations (e.g., different UE versions):
   ludus --profile ue57-ec2 setup
   ludus --profile ue57-ec2 run`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		// Validate the profile name before any state or config path derives
-		// from it: it is used both as .ludus/profiles/<name>.json and as
-		// ludus-<name>.yaml.
 		if err := state.ValidateProfileName(globals.Profile); err != nil {
 			return err
 		}
 
-		// Activate state profile before any state I/O
 		state.SetProfile(globals.Profile)
-
-		// Record the invoked subcommand so the build log (opened lazily on the
-		// first runner construction) is named after it.
 		globals.CommandName = cmd.Name()
-
-		// Record the explicit --config selection as the single source of truth
-		// for every config-file consumer (config get/set, setup, MCP
-		// persistence); they derive the default through ResolveConfigFile.
 		globals.ConfigFile = cfgFile
 
-		// Try profile-specific config first: ludus-<profile>.yaml
-		cfgPath := cfgFile
-		if cfgPath == "" && globals.Profile != "" {
-			profileCfg := "ludus-" + globals.Profile + ".yaml"
-			if _, err := os.Stat(profileCfg); err == nil {
-				cfgPath = profileCfg
-				if globals.Verbose {
-					fmt.Fprintf(os.Stderr, "Using profile config: %s\n", profileCfg)
-				}
-			}
-		}
-
+		cfgPath := resolveConfigPath(cfgFile, globals.Profile, globals.Verbose)
 		cfg, err := config.Load(cfgPath)
 		if err != nil {
 			return err
 		}
 		globals.Cfg = cfg
 
-		// Mask AWS account IDs in human-readable output unless disabled. JSON and
-		// MCP output must carry real IDs for downstream consumers, so the filter
-		// is not installed for those.
-		if globals.MaskAccountIDEnabled() && !globals.JSONOutput && cmd.Name() != "mcp" {
-			if red, err := output.Install(); err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: account ID masking unavailable: %v\n", err)
-			} else {
-				stdoutRedirect = red
-			}
-		}
+		installOutputMasking(cmd)
+		configureEngineAndGame(cfg)
 
-		// Auto-detect engine version from Build.version if not set in config
-		if cfg.Engine.SourcePath != "" && cfg.Engine.Version == "" {
-			if bv, err := toolchain.ParseBuildVersion(cfg.Engine.SourcePath); err == nil {
-				cfg.Engine.Version = fmt.Sprintf("%d.%d.%d", bv.MajorVersion, bv.MinorVersion, bv.PatchVersion)
-				if globals.Verbose {
-					fmt.Fprintf(os.Stderr, "Auto-detected engine version: %s\n", cfg.Engine.Version)
-				}
-			}
-		}
-
-		// Auto-resolve project path from engine source if not set
-		cfg.Game.ResolveProjectPath(cfg.Engine.SourcePath)
-
-		// Validate --ddc flag eagerly when set.
 		if globals.DDCMode != "" {
 			if _, err := ddcpkg.ValidateDDCMode(globals.DDCMode); err != nil {
 				return err
 			}
 		}
 
-		// Warn once if the legacy FileSystem DDC is in effect. Skip for mcp,
-		// whose stdout carries JSON-RPC (the warning goes to stderr, but mcp
-		// clients shouldn't see build-time guidance noise).
 		if cmd.Name() != "mcp" {
 			globals.WarnIfLegacyDDC()
 		}
 
-		// Initialize optional OTLP tracing (no-op unless enabled in config/env).
 		if err := globals.InitTracing(cmd.Context()); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: OTLP tracing init failed: %v\n", err)
 		}
 
 		return nil
 	},
+}
+
+// resolveConfigPath determines which config file to load, trying profile-specific
+// config first if a profile is active and no explicit --config was given.
+func resolveConfigPath(cfgFile, profile string, verbose bool) string {
+	if cfgFile != "" {
+		return cfgFile
+	}
+	if profile != "" {
+		profileCfg := "ludus-" + profile + ".yaml"
+		if _, err := os.Stat(profileCfg); err == nil {
+			if verbose {
+				fmt.Fprintf(os.Stderr, "Using profile config: %s\n", profileCfg)
+			}
+			return profileCfg
+		}
+	}
+	return cfgFile
+}
+
+// installOutputMasking installs account-ID masking for human-readable output.
+// JSON and MCP output must carry real IDs, so the filter is skipped for those.
+func installOutputMasking(cmd *cobra.Command) {
+	if globals.MaskAccountIDEnabled() && !globals.JSONOutput && cmd.Name() != "mcp" {
+		if red, err := output.Install(); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: account ID masking unavailable: %v\n", err)
+		} else {
+			stdoutRedirect = red
+		}
+	}
+}
+
+// configureEngineAndGame auto-detects engine version and resolves project path.
+func configureEngineAndGame(cfg *config.Config) {
+	if cfg.Engine.SourcePath != "" && cfg.Engine.Version == "" {
+		if bv, err := toolchain.ParseBuildVersion(cfg.Engine.SourcePath); err == nil {
+			cfg.Engine.Version = fmt.Sprintf("%d.%d.%d", bv.MajorVersion, bv.MinorVersion, bv.PatchVersion)
+			if globals.Verbose {
+				fmt.Fprintf(os.Stderr, "Auto-detected engine version: %s\n", cfg.Engine.Version)
+			}
+		}
+	}
+	cfg.Game.ResolveProjectPath(cfg.Engine.SourcePath)
 }
 
 // signalContext returns a context cancelled by the terminal signals ludus
