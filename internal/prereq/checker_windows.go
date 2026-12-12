@@ -290,26 +290,9 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 		}
 	}
 
-	// Determine download path
-	installerName := fmt.Sprintf("ludus-toolchain-%s.exe", spec.SDKVersion)
-	installerPath := filepath.Join(os.TempDir(), installerName)
-
-	// Download if not already present
-	if _, err := os.Stat(installerPath); os.IsNotExist(err) {
-		fmt.Printf("Downloading cross-compile toolchain (%s)...\n", spec.DirPrefix)
-		fmt.Printf("  URL: %s\n", spec.InstallerURL)
-		fmt.Println("  This is a large download (400-600 MB), please be patient.")
-
-		if err := downloadFile(installerPath, spec.InstallerURL, spec.InstallerSHA256); err != nil {
-			return CheckResult{
-				Name:    "Toolchain",
-				Passed:  false,
-				Message: fmt.Sprintf("failed to download toolchain installer: %v", err),
-			}
-		}
-		fmt.Printf("  Downloaded to %s\n", installerPath)
-	} else {
-		fmt.Printf("Using cached toolchain installer: %s\n", installerPath)
+	installerPath := filepath.Join(os.TempDir(), fmt.Sprintf("ludus-toolchain-%s.exe", spec.SDKVersion))
+	if result := ensureToolchainInstaller(installerPath, spec); result.Name != "" {
+		return result
 	}
 
 	if err := verifyToolchainInstaller(installerPath, spec.SignerIdentity); err != nil {
@@ -326,7 +309,6 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 		}
 	}
 
-	// Run installer via elevated PowerShell (same pattern as VS component fix)
 	fmt.Println("Launching toolchain installer (UAC prompt required)...")
 	cmd := toolchainPowerShellCommand(installerPath, "Start-Process -FilePath $env:LUDUS_TOOLCHAIN_INSTALLER_PATH -Verb RunAs -Wait")
 	if err := cmd.Run(); err != nil {
@@ -344,6 +326,27 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 		Message: fmt.Sprintf("toolchain installer completed (%s); restart your terminal for LINUX_MULTIARCH_ROOT to take effect, then re-run ludus init",
 			spec.DirPrefix),
 	}
+}
+
+// ensureToolchainInstaller downloads the toolchain installer if not already present.
+func ensureToolchainInstaller(installerPath string, spec *toolchain.ToolchainSpec) CheckResult {
+	if _, err := os.Stat(installerPath); os.IsNotExist(err) {
+		fmt.Printf("Downloading cross-compile toolchain (%s)...\n", spec.DirPrefix)
+		fmt.Printf("  URL: %s\n", spec.InstallerURL)
+		fmt.Println("  This is a large download (400-600 MB), please be patient.")
+
+		if err := downloadFile(installerPath, spec.InstallerURL, spec.InstallerSHA256); err != nil {
+			return CheckResult{
+				Name:    "Toolchain",
+				Passed:  false,
+				Message: fmt.Sprintf("failed to download toolchain installer: %v", err),
+			}
+		}
+		fmt.Printf("  Downloaded to %s\n", installerPath)
+	} else {
+		fmt.Printf("Using cached toolchain installer: %s\n", installerPath)
+	}
+	return CheckResult{}
 }
 
 func toolchainPowerShellCommand(installerPath, script string) *exec.Cmd {
