@@ -116,6 +116,12 @@ jobs:
       - name: Generate JUnit XML (Linux)
         if: runner.os == 'Linux'
         run: gotestsum --junitfile junit.xml --format pkgname -- ./...
+      # Codecov's PyPI dependency test-results-parser ships macOS wheels for Python 3.13.
+      - name: Set up Python for Codecov
+        if: runner.os == 'macOS' && github.event_name == 'pull_request' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
       # Public PR reports use no upload secret or OIDC permission. Skip fork
       # PRs: OIDC tokens are not issued to forked-repo runs, so the upload
       # would fail. Codecov needs this head report as well as the main report.
@@ -168,6 +174,11 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: coverage-${{ matrix.os }}
+      - name: Set up Python for Codecov
+        if: runner.os == 'macOS'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
       # Upload per-OS coverage so Codecov merges all legs. A Linux-only report
       # understates true coverage; merging the OS matrix reflects it.
       # use_pypi: true — install CLI from PyPI instead of cli.codecov.io so we
