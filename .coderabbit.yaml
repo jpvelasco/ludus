@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: en-US
+early_access: false
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  enable_prompt_for_ai_agents: true
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 2
+    ignore_title_keywords:
+      - "WIP"
+      - "chore: release"
+    ignore_usernames:
+      - "dependabot[bot]"
+
+  path_filters:
+    - "!**/vendor/**"
+    - "!**/dist/**"
+    - "!**/build/**"
+    - "!**/coverage/**"
+    - "!**/node_modules/**"
+    - "!**/*.min.js"
+    - "!**/*.pb.go"
+    - "!**/*_gen.go"
+    - "!**/*.gen.go"
+    - "!**/zz_generated*.go"
+    - "!**/testdata/**"
+    - "!CHANGELOG.md"
+
+  path_instructions:
+    - path: "**/*.go"
+      instructions: >-
+        Go CLI. Flag unchecked errors, goroutine/context leaks, missing context propagation,
+        and OS-specific path or process handling (code must work on Linux, macOS and Windows).
+    - path: ".github/workflows/**"
+      instructions: >-
+        Flag pull_request_target use, unpinned third-party actions (pin by commit SHA),
+        over-broad permissions, and secrets reachable from untrusted PR code.
+
+  tools:
+    golangci-lint:
+      enabled: true
+      config_file: ".golangci.yml"
+    eslint:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    gitleaks:
+      enabled: true
+    trivy:
+      enabled: false
+    osvScanner:
+      enabled: false
+    semgrep:
+      enabled: false
+    markdownlint:
+      enabled: false
+    yamllint:
+      enabled: false
+
+chat:
+  auto_reply: true
