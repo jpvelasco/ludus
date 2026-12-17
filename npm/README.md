@@ -95,7 +95,7 @@ for engine access, asset download instructions, and AWS permissions.
 5. **ECR push** — Docker image push to Amazon ECR
 6. **GameLift deploy** — Container fleet creation with IAM roles and polling
 
-Automatic toolchain resolution covers **UE 5.4 through 5.9**. Follow [UE 5.9 build validation](https://github.com/jpvelasco/ludus/issues/924) for end-to-end coverage.
+Automatic toolchain resolution covers **UE 5.4 through 5.9**. The UE 5.9.0 native Linux x86_64 engine build and Lyra dedicated server passed end-to-end validation. Windows cook validation is pending. [UE 5.9 validation results](https://github.com/jpvelasco/ludus/issues/924)
 The selected deployment target determines which stages are needed: managed EC2
 and Anywhere skip container builds and ECR push.
 

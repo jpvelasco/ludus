@@ -23,7 +23,7 @@ One command. Multiple backends. Production-ready GameLift, EC2, or binary output
 ludus run
 ```
 
-Ludus supports UE 5.4–5.8 with Zen DDC by default, OpenTelemetry observability, and AWS account ID masking. It also recognizes the UE 5.9 Linux toolchain. Native engine and Lyra cook validation are tracked in [#924](https://github.com/jpvelasco/ludus/issues/924). Windows cook validation is pending.
+Ludus supports UE 5.4–5.9 with Zen DDC by default, OpenTelemetry observability, and AWS account ID masking. On native Linux x86_64, Ludus built UE 5.9.0 from source and packaged a Lyra dedicated server that loaded the `L_Expanse` map. Windows cook validation is pending. [UE 5.9 validation results](https://github.com/jpvelasco/ludus/issues/924)
 
 ---
 
