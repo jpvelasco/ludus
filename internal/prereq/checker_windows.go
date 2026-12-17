@@ -22,12 +22,11 @@ func (c *Checker) platformChecks() []CheckResult {
 
 	results = append(results, c.checkMSVCToolchainConfig())
 
-	sdkResult, sdkBuild := c.checkWindowsSDK()
+	engineVersion, _ := toolchain.DetectEngineVersion(c.EngineSourcePath, c.EngineVersion)
+	sdkResult, sdkBuild := checkWindowsSDK(engineVersion)
 	results = append(results, sdkResult)
 
 	if sdkBuild >= 26100 && c.EngineSourcePath != "" {
-		engineVersion, _ := toolchain.DetectEngineVersion(c.EngineSourcePath, c.EngineVersion)
-
 		// C4756: UE 5.4 + SDK >= 26100 — NAN/INFINITY macros in <math.h>
 		// trigger "overflow in constant arithmetic" which /WX promotes to error.
 		if engineVersion == "5.4" {
@@ -35,7 +34,7 @@ func (c *Checker) platformChecks() []CheckResult {
 		}
 
 		// NNERuntimeORT: UE 5.6 + SDK >= 26100 — INITGUID patch needed.
-		if engineVersion == "" || engineVersion == "5.6" {
+		if needsORTPatch(engineVersion) {
 			results = append(results, c.checkNNERuntimeORTPatch())
 		}
 	}
