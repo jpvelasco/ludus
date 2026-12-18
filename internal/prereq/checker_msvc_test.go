@@ -25,6 +25,7 @@ func TestNeedsNewerMSVC(t *testing.T) {
 		{"5.6.1", false},
 		{"5.7.3", true},
 		{"5.8.0", true},
+		{"5.9.0", true},
 		{"", false},
 		{"garbage", false},
 		{"5.abc", false},
@@ -48,6 +49,7 @@ func TestMSVCVersionForEngine(t *testing.T) {
 		{"5.6.1", "14.38.33130"},
 		{"5.7.3", "14.44.35207"},
 		{"5.8.0", "14.44.35207"},
+		{"5.9.0", "14.44.35207"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.configVersion, func(t *testing.T) {

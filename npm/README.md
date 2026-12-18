@@ -64,7 +64,7 @@ ludus run --verbose
 
 ### Prerequisites
 
-- UE **5.4–5.8 source**, obtained through your Epic Games account. Launcher
+- UE **5.4–5.9 source**, obtained through your Epic Games account. Launcher
   engine builds cannot produce dedicated server targets. Use Git to manage the
   engine source checkout.
 - Your game's assets. For Lyra, download the matching **Lyra Starter Game**
@@ -95,7 +95,7 @@ for engine access, asset download instructions, and AWS permissions.
 5. **ECR push** — Docker image push to Amazon ECR
 6. **GameLift deploy** — Container fleet creation with IAM roles and polling
 
-Supports **UE 5.4 through 5.8**, with automatic toolchain resolution and cross-compilation.
+Automatic toolchain resolution covers **UE 5.4 through 5.9**. The UE 5.9.0 native Linux x86_64 engine build and Lyra dedicated server passed end-to-end validation. Windows cook validation is pending. [UE 5.9 validation results](https://github.com/jpvelasco/ludus/issues/924)
 The selected deployment target determines which stages are needed: managed EC2
 and Anywhere skip container builds and ECR push.
 

@@ -52,13 +52,18 @@ func TestCheckWindowsSDK(t *testing.T) {
 	tests := []struct {
 		name        string
 		version     string
+		engine      string
 		wantBuild   int
 		wantPassed  bool
 		wantWarning bool
 	}{
-		{"legacy", "10.0.22621.0", 22621, true, false},
-		{"new warning", "10.0.26100.0", 26100, true, true},
-		{"missing", "", 0, false, false},
+		{"legacy", "10.0.19041.0", "5.8", 19041, true, false},
+		{"unknown engine", "10.0.26100.0", "", 26100, true, true},
+		{"INITGUID patch", "10.0.26100.0", "5.6", 26100, true, true},
+		{"below 5.9 minimum", "10.0.19041.0", "5.9", 19041, false, false},
+		{"5.9 minimum", "10.0.22621.0", "5.9", 22621, true, false},
+		{"5.9 preferred", "10.0.26100.0", "5.9", 26100, true, false},
+		{"missing", "", "5.9", 0, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,7 +75,7 @@ func TestCheckWindowsSDK(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, build := (&Checker{}).checkWindowsSDK()
+			got, build := checkWindowsSDK(tt.engine)
 			if build != tt.wantBuild || got.Passed != tt.wantPassed || got.Warning != tt.wantWarning {
 				t.Fatalf("checkWindowsSDK() = (%+v, %d)", got, build)
 			}

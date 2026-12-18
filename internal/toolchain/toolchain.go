@@ -46,10 +46,7 @@ type CheckResult struct {
 
 const epicGamesSignerIdentity = "Epic Games Inc."
 
-// v26Toolchain is the Linux cross-compile toolchain shared by UE 5.7 and 5.8.
-// Both releases pin the identical SDK (v26 / clang 20.1.8), verified against
-// Engine/Config/Linux/Linux_SDK.json at the 5.7.3 and 5.8.0 release tags. Shared
-// here so the URL/clang values can never drift between the two versions.
+// UE 5.7 through 5.9 pin the same SDK in Engine/Config/Linux/Linux_SDK.json.
 var v26Toolchain = ToolchainSpec{
 	SDKVersion:         "v26",
 	ClangMajor:         20,
@@ -68,6 +65,7 @@ var toolchainMap = map[string]ToolchainSpec{
 	"5.6": {SDKVersion: "v25", ClangMajor: 18, DirPrefix: "v25_clang-18", InstallerURL: "https://cdn.unrealengine.com/CrossToolchain_Linux/v25_clang-18.1.0-rockylinux8.exe", InstallerSHA256: "c1c7798900b434502091629ada194ac38ccf8b13a94e0d81f8c464e0c87d03f7", LinuxArchiveURL: "https://cdn.unrealengine.com/Toolchain_Linux/native-linux-v25_clang-18.1.0-rockylinux8.tar.gz", LinuxArchiveSHA256: "9a6f65a1b14fc6e5d2268824099af936beea794f632c22eb9bccc8a8dd4f197c", SignerIdentity: epicGamesSignerIdentity},
 	"5.7": v26Toolchain,
 	"5.8": v26Toolchain,
+	"5.9": v26Toolchain,
 }
 
 // ParseBuildVersion reads and parses the Build.version JSON file from the engine source.

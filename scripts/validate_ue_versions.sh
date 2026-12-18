@@ -16,6 +16,7 @@ TARBALLS=(
     "UnrealEngine-5.6.1-release.tar.gz"
     "UnrealEngine-5.7.3-release.tar.gz"
     "UnrealEngine-5.8.0-release.tar.gz"
+    "UnrealEngine-5.9.0-release.tar.gz"
 )
 
 PASS="[PASS]"
@@ -91,7 +92,7 @@ for tarball in "${TARBALLS[@]}"; do
         echo "  $PASS Build.version found: ${MAJOR}.${MINOR}.${PATCH}"
 
         case "$ENGINE_VER" in
-            5.4|5.5|5.6|5.7|5.8)
+            5.4|5.5|5.6|5.7|5.8|5.9)
                 echo "  $PASS Engine $ENGINE_VER is in Ludus toolchainMap"
                 ;;
             *)
@@ -248,7 +249,10 @@ for tarball in "${TARBALLS[@]}"; do
         echo "  $INFO NuGet audit workaround:   SKIPPED (gated to 5.6 only)"
     fi
     echo "  $INFO DefaultServerTarget:     APPLIES (no version gate — graceful skip if anchor missing)"
-    echo "  $WARN MSVC 14.38 pin:          APPLIES UNCONDITIONALLY — may be wrong for $ENGINE_VER"
+    case "$ENGINE_VER" in
+        5.4|5.5|5.6) echo "  $INFO Ludus MSVC toolset family: 14.38" ;;
+        5.7|5.8|5.9) echo "  $INFO Ludus MSVC toolset family: 14.44" ;;
+    esac
     echo ""
     echo ""
 

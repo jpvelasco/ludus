@@ -129,6 +129,7 @@ func TestLookupToolchain(t *testing.T) {
 		// 5.8 reuses 5.7's v26 toolchain (shared v26Toolchain value); a drift in
 		// that value would fail both the 5.7 and 5.8 rows.
 		{"5.8", false, 20, "v26", "v26_clang-20", "Epic Games Inc."},
+		{"5.9", false, 20, "v26", "v26_clang-20", "Epic Games Inc."},
 		{"5.3", true, 0, "", "", ""},
 		{"", true, 0, "", "", ""},
 		{"6.0", true, 0, "", "", ""},

@@ -249,6 +249,7 @@ func TestLinuxToolchainPath(t *testing.T) {
 		{"5.7 toolchain present", "5.7", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
 		{"5.8 toolchain present (shares v26 with 5.7)", "5.8", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
 		{"5.6 toolchain present", "5.6", []string{"v25_clang-18.1.0-rockylinux8"}, true, "v25_clang-18"},
+		{"5.9 release uses the existing v26 installation", "5.9.0", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
 		{"patch version resolves to its major.minor toolchain", "5.8.4", []string{"v26_clang-20.1.8-rockylinux8"}, true, "v26_clang-20"},
 		{"toolchain absent", "5.7", nil, false, ""},
 		{"unknown version returns not found", "4.99", nil, false, ""},
