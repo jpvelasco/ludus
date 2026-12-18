@@ -1,7 +1,7 @@
 {
   "name": "ludus-cli",
   "version": "0.0.0",
-  "description": "UE5 dedicated server deployment CLI with MCP server",
+  "description": "Build and cook Unreal Engine 5.9 dedicated servers, package Lyra, and deploy to Amazon GameLift Servers from the CLI or MCP.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -32,6 +32,8 @@
   "keywords": [
     "unreal-engine",
     "ue5",
+    "ue5.9",
+    "lyra-starter-game",
     "gamelift",
     "aws",
     "dedicated-server",

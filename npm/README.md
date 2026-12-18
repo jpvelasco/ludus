@@ -11,11 +11,9 @@
 [![platforms](https://img.shields.io/badge/platforms-linux_%C2%B7_macOS_%C2%B7_windows-blue?style=flat-square)](https://github.com/jpvelasco/ludus/releases/latest)
 [![arch](https://img.shields.io/badge/arch-x64_%C2%B7_arm64-blue?style=flat-square)](https://github.com/jpvelasco/ludus/releases/latest)
 
-**A fast, single-command way to build, cook, and deploy Unreal Engine 5 dedicated servers.**
+**Build an Unreal Engine 5.9 dedicated server from source.** Ludus compiles the engine, cooks your game’s assets, and packages a Linux server. Use the binary directly, deploy it to Amazon GameLift Servers, or drive the build from an MCP client.
 
-One command. Multiple backends. Production-ready GameLift, EC2, or binary output — with full AI agent integration via MCP.
-
-This is the UE5 / GameLift CLI. It is unrelated to other products named Ludus.
+On native Linux x86_64, Ludus built UE 5.9.0 and packaged Epic’s **Lyra Starter Game**. The server loaded `L_Expanse` and listened on UDP. Toolchain support spans UE 5.4–5.9. Windows cook validation for 5.9 is pending. [Build and runtime results](https://github.com/jpvelasco/ludus/issues/924)
 
 ## Install
 
@@ -50,17 +48,19 @@ without `--omit=optional`. Windows ARM64 has no published binary.
 
 ## Quickstart
 
+### Build a Lyra dedicated server with Unreal Engine 5.9
+
+On a Linux x86_64 build host, start with Epic’s `5.9.0-release` source checkout and the matching Lyra Starter Game project from Fab. [Get the engine source and Lyra assets](https://github.com/jpvelasco/ludus#unreal-engine-5-source-build)
+
+Run `ludus setup`, select the engine checkout, and enter `Lyra` as the project name. At the Lyra content prompt, give the path to the downloaded project directory. From the directory containing the resulting `ludus.yaml`, copy the assets into the engine checkout and build the server.
+
 ```bash
-# Install and configure
-npm install -g ludus-cli
-ludus setup
-
-# Validate your environment
-ludus init --verbose
-
-# Run the full pipeline — one command
-ludus run --verbose
+ludus init --fix
+ludus engine build --backend native
+ludus game build --backend native --arch amd64 --build-config Development
 ```
+
+The packaged launcher is `Samples/Games/Lyra/PackagedServer/LinuxServer/LyraServer.sh` under the engine checkout. To run the full deployment pipeline, configure your AWS target and run `ludus run --verbose`.
 
 ### Prerequisites
 
@@ -95,7 +95,6 @@ for engine access, asset download instructions, and AWS permissions.
 5. **ECR push** — Docker image push to Amazon ECR
 6. **GameLift deploy** — Container fleet creation with IAM roles and polling
 
-Automatic toolchain resolution covers **UE 5.4 through 5.9**. The UE 5.9.0 native Linux x86_64 engine build and Lyra dedicated server passed end-to-end validation. Windows cook validation is pending. [UE 5.9 validation results](https://github.com/jpvelasco/ludus/issues/924)
 The selected deployment target determines which stages are needed: managed EC2
 and Anywhere skip container builds and ECR push.
 

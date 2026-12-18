@@ -14,16 +14,14 @@
 
 # Ludus
 
-**A fast, single-command way to build, cook, and deploy Unreal Engine 5 dedicated servers.**
-
-One command. Multiple backends. Production-ready GameLift, EC2, or binary output.
+**Build, cook, and deploy dedicated servers for Unreal Engine 5.4–5.9.** Ludus can package a standalone Linux server or deploy it to Amazon GameLift Servers.
 
 ```bash
 # Full pipeline in one command
 ludus run
 ```
 
-Ludus supports UE 5.4–5.9 with Zen DDC by default, OpenTelemetry observability, and AWS account ID masking. On native Linux x86_64, Ludus built UE 5.9.0 from source and packaged a Lyra dedicated server that loaded the `L_Expanse` map. Windows cook validation is pending. [UE 5.9 validation results](https://github.com/jpvelasco/ludus/issues/924)
+**Unreal Engine 5.9 support.** On native Linux x86_64, Ludus built Epic’s `5.9.0-release` from source and cooked and packaged the matching Lyra Starter Game. The packaged server loaded `L_Expanse` and listened on UDP. Windows cook validation is pending. [Lyra build commands](npm/README.md#quickstart) · [Validation results](https://github.com/jpvelasco/ludus/issues/924)
 
 ---
 
@@ -90,26 +88,18 @@ macOS requires a container backend (`--backend docker` or `--backend podman`; in
 UE5 must be built from source — Epic Launcher builds cannot produce dedicated server targets.
 
 1. Get access to the [UE5 source on GitHub](https://www.unrealengine.com/en-US/ue-on-github) (requires Epic Games account linked to GitHub)
-2. Clone the engine source:
+2. Clone Epic’s release tag for the engine version you want to build. For UE 5.9.0, use `5.9.0-release`.
    ```bash
-   git clone https://github.com/EpicGames/UnrealEngine.git -b 5.6.1-release UnrealEngine-5.6.1-release
+   git clone --depth 1 --branch 5.9.0-release https://github.com/EpicGames/UnrealEngine.git UnrealEngine-5.9.0
    ```
 
 ### Lyra Content (manual download required)
 
-Epic does not include Lyra game assets in the GitHub source. The `Content/` folder must be downloaded separately from the Epic Games Launcher Marketplace.
+The engine checkout contains Lyra’s source. Get the matching game and GameFeature plugin assets from Epic.
 
-1. Install the [Epic Games Launcher](https://www.unrealengine.com/en-US/download) on Windows or macOS (not available on Linux)
-2. Install UE 5.6 through the launcher (version must match your source build)
-3. Add [Lyra Starter Game](https://www.fab.com/listings/93faede1-4434-47c0-85f1-bf27c0820ad0) from Fab to your library
-4. Create a project from it — this downloads the content assets
-5. Copy the `Content/` folder to your engine source tree:
-   ```plaintext
-   <engine>/Samples/Games/Lyra/Content/
-   ```
-6. Also copy any plugin `Content/` folders if present
-
-> **Note**: This is the most friction-heavy step. The Epic Games Launcher does not run on Linux, so Linux developers need access to a Windows or macOS machine for this one-time download.
+1. Install the matching engine version in the Epic Games Launcher on Windows or macOS. For the checkout above, select UE 5.9. [Epic Games Launcher](https://www.unrealengine.com/en-US/download)
+2. Add Lyra Starter Game to your library and create a project for that engine version. [Lyra Starter Game on Fab](https://www.fab.com/listings/93faede1-4434-47c0-85f1-bf27c0820ad0)
+3. Make the downloaded project directory available on your build host. Set `game.contentSourcePath` to that directory in `ludus.yaml`, then run `ludus init --fix` to copy the game and plugin content into the source project.
 
 ### AWS setup
 
@@ -152,6 +142,8 @@ The npm registry name is **`ludus-cli`**. After a global install the on-PATH com
 
 Published versions match [GitHub Releases](https://github.com/jpvelasco/ludus/releases) — treat the tagged `v*` releases as the version source of truth, not an untagged module tip.
 
+UE 5.9 support landed after Ludus v0.13.2. If that is the latest version available in your registry, build Ludus from the `main` branch for UE 5.9. [Build from source](#from-source)
+
 ### Via npm (recommended)
 
 ```bash
@@ -170,7 +162,7 @@ npx ludus-cli --help
 Install a tagged release into your Go bin directory (`GOBIN` / `$(go env GOPATH)/bin` must be on `PATH`):
 
 ```bash
-go install github.com/jpvelasco/ludus@v0.9.6
+go install github.com/jpvelasco/ludus@latest
 ludus --help
 ```
 
