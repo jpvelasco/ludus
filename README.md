@@ -1046,10 +1046,6 @@ JSON output and MCP responses are never masked.
 
 ## License
 
-Ludus is released under the **MIT License** (see [LICENSE](LICENSE) for full text).
+The Ludus CLI is licensed under the MIT License. Its bundled dependencies retain their own licenses. Release archives and npm packages include their license texts and notices in `THIRD_PARTY_NOTICES.txt`. [Ludus MIT license](LICENSE)
 
-All third-party dependencies are also MIT or Apache 2.0 licensed.
-
-**Unreal Engine 5 usage note**:
-This tool does **not** include or redistribute any UE5 source code or binaries.
-You must obtain UE5 source code directly from Epic Games via GitHub (requires a valid Epic developer account). Ludus only orchestrates your legally obtained engine source and builds — all resulting engine images, game servers, and deployments are governed by Epic's EULA, which allows private use and modification but prohibits public distribution of built engine binaries.
+Ludus builds from files you supply. Unreal Engine and Lyra source code, binaries, and game assets are excluded from Ludus releases and npm packages. Obtain the engine and sample separately from Epic. When sharing a project or distributing a packaged server, follow the Unreal Engine EULA and the license terms for the content you include. [Unreal Engine EULA](https://www.unrealengine.com/eula/unreal) · [Lyra Starter Game on Fab](https://www.fab.com/listings/93faede1-4434-47c0-85f1-bf27c0820ad0)
