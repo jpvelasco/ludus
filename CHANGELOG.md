@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-18
+
+**Feature release.** Ludus adds Unreal Engine 5.9 support for dedicated server builds.
+
+### Added
+
+- **Unreal Engine 5.9.** Ludus selects Epic’s v26 Linux toolchain and checks for Windows SDK 10.0.22621.0 or newer. On native Linux x86_64, Ludus built UE 5.9.0 from source and packaged the Lyra dedicated server. The server loaded `L_Expanse` and listened on UDP. Windows cook validation is pending (#924, #925).
+
+### Documentation
+
+- **Lyra quickstart and licensing.** The GitHub and npm READMEs show how to build the server using your own Epic-provided files and explain the licenses for Ludus, its dependencies, and Epic content (#926, #927).
+
+### Other
+
+- **AWS SDK for Go v2.** Updated eight AWS modules, including the GameLift, S3, and CloudFormation clients (#922).
+- **CI and reviews.** Updated the CodeQL and Socket actions and switched to on-demand CodeRabbit reviews (#918, #919, #920, #921).
+
 ## [0.13.2] - 2026-12-12
 
 **Patch release.** Updates the Go dependencies used by Ludus and restores macOS coverage reporting.
@@ -873,7 +890,8 @@ Initial public release.
 [0.1.4]: https://github.com/jpvelasco/ludus/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jpvelasco/ludus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.1.2
-[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.13.2...HEAD
+[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.14.0
 [0.13.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.2
 [0.13.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.1
 [0.13.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.0
