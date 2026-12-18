@@ -12,7 +12,11 @@ import (
 	"strings"
 )
 
-func (c *Checker) checkWindowsSDK() (CheckResult, int) {
+func needsORTPatch(engineVersion string) bool {
+	return engineVersion == "" || engineVersion == "5.6"
+}
+
+func checkWindowsSDK(engineVersion string) (CheckResult, int) {
 	includeDir := filepath.Join(
 		os.Getenv("ProgramFiles(x86)"),
 		"Windows Kits", "10", "Include",
@@ -27,20 +31,16 @@ func (c *Checker) checkWindowsSDK() (CheckResult, int) {
 		}, 0
 	}
 
-	if build >= 26100 {
-		return CheckResult{
-			Name:    "Windows SDK",
-			Passed:  true,
-			Warning: true,
-			Message: fmt.Sprintf("SDK %s (build >= 26100 requires NNERuntimeORT patch)", name),
-		}, build
+	result := CheckResult{Name: "Windows SDK", Passed: true, Message: fmt.Sprintf("SDK %s", name)}
+	switch {
+	case engineVersion == "5.9" && build < 22621:
+		result.Passed = false
+		result.Message += " (UE 5.9 requires Windows SDK 10.0.22621.0 or later)"
+	case build >= 26100 && needsORTPatch(engineVersion):
+		result.Warning = true
+		result.Message += " (check NNERuntimeORT patch for UE 5.6)"
 	}
-
-	return CheckResult{
-		Name:    "Windows SDK",
-		Passed:  true,
-		Message: fmt.Sprintf("SDK %s", name),
-	}, build
+	return result, build
 }
 
 // findHighestSDKBuild scans includeDir for Windows SDK version directories
