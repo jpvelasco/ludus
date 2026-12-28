@@ -339,9 +339,10 @@ func TestInstallUnixCrossCompileToolchain_ReusesCachedArchive(t *testing.T) {
 		http.Error(w, "must not be called", http.StatusInternalServerError)
 	}))
 	t.Cleanup(ts.Close)
-	tc := testToolchainCheck(t, ts.URL+archiveName(), sha256Hex([]byte("x")))
+	body := buildArchive(t, linuxToolchainEntries(testToolchainDir+"/"))
+	tc := testToolchainCheck(t, ts.URL+archiveName(), sha256Hex(body))
 	cached := cachePathOf(t, tc.Required)
-	if err := os.WriteFile(cached, buildArchive(t, linuxToolchainEntries(testToolchainDir+"/")), 0o600); err != nil {
+	if err := os.WriteFile(cached, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 

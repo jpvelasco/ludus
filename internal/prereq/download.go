@@ -2,6 +2,8 @@ package prereq
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -12,10 +14,42 @@ import (
 // 1-1.6 GB, so this is generous, but a stalled transfer still ends.
 const toolchainDownloadTimeout = 2 * time.Hour
 
-// downloadFile fetches a toolchain file through the shared verified-download
-// helper. sha256 is required; an empty one fails before any request is made.
-func downloadFile(dst, url, sha256 string) error {
+// openToolchain reuses pinned cache bytes offline or obtains a verified
+// replacement. The caller owns the verified handle until extraction or launch.
+func openToolchain(path, url, pin string) (*os.File, error) {
+	file, cacheErr := openPinnedToolchain(path, pin)
+	if cacheErr == nil {
+		fmt.Printf("Using verified cached toolchain: %s\n", path)
+		return file, nil
+	}
+	fmt.Printf("Downloading toolchain from %s\n", url)
 	ctx, cancel := context.WithTimeout(context.Background(), toolchainDownloadTimeout)
 	defer cancel()
-	return download.Verified(ctx, download.Request{URL: url, Dst: dst, SHA256: sha256, Progress: os.Stdout})
+	if err := download.Verified(ctx, download.Request{URL: url, Dst: path, SHA256: pin, Progress: os.Stdout}); err != nil {
+		return nil, fmt.Errorf("toolchain download (cache check: %v): %w", cacheErr, err)
+	}
+	return openPinnedToolchain(path, pin)
+}
+
+func openPinnedToolchain(path, pin string) (*os.File, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("toolchain cache entry %s is not a regular file", path)
+	}
+	file, err := openToolchainReadOnly(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := download.VerifySHA256(file, pin); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }

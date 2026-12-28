@@ -16,13 +16,8 @@ import (
 // extractTarGz unpacks a gzip-compressed tar archive into dstDir, keeping the
 // archive's file modes so compilers stay executable. Every write goes through
 // an os.Root, so an entry name or symlink cannot place files outside dstDir.
-func extractTarGz(archivePath, dstDir string) error {
-	f, err := os.Open(archivePath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
+func extractTarGz(archive io.Reader, dstDir string) error {
+	gz, err := gzip.NewReader(archive)
 	if err != nil {
 		return err
 	}

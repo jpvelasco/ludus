@@ -31,7 +31,16 @@ func serve(t *testing.T, h http.HandlerFunc) string {
 
 func assertNoFiles(t *testing.T, dst string) {
 	t.Helper()
-	assertAbsent(t, dst, dst+".partial")
+	assertAbsent(t, dst)
+	assertNoPartials(t, dst)
+}
+
+func assertNoPartials(t *testing.T, dst string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(dst), "*.partial"))
+	if err != nil || len(matches) != 0 {
+		t.Errorf("temporary files after download: %v, %v", matches, err)
+	}
 }
 
 func assertAbsent(t *testing.T, paths ...string) {
@@ -61,9 +70,7 @@ func TestVerifiedSuccess(t *testing.T) {
 	if err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("destination content wrong (err = %v)", err)
 	}
-	if _, err := os.Stat(dst + ".partial"); !os.IsNotExist(err) {
-		t.Errorf("leftover .partial after success (err = %v)", err)
-	}
+	assertNoPartials(t, dst)
 	if !strings.Contains(progress.String(), "100%") {
 		t.Errorf("progress output = %q, want a 100%% line", progress.String())
 	}
@@ -184,7 +191,7 @@ func TestVerifiedFailureModes(t *testing.T) {
 				t.Fatalf("error = %v, want it to contain %q", err, tt.want)
 			}
 			if tt.occupied {
-				assertAbsent(t, dst+".partial")
+				assertNoPartials(t, dst)
 				return
 			}
 			assertNoFiles(t, dst)
