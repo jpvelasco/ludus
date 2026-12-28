@@ -3,6 +3,8 @@
 package prereq
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,5 +50,30 @@ func TestToolchainReadHandleSharing(t *testing.T) {
 	})
 	if err := os.Rename(path, moved); err != nil {
 		t.Fatalf("installer still locked after close: %v", err)
+	}
+}
+
+func TestOpenToolchainReadOnlyRejectsInvalidPaths(t *testing.T) {
+	for _, path := range []string{"bad\x00name", filepath.Join(t.TempDir(), "missing.exe")} {
+		file, err := openToolchainReadOnly(path)
+		if err == nil {
+			_ = file.Close()
+			t.Errorf("unexpected handle for invalid path %q", path)
+		}
+	}
+}
+
+func TestPinnedToolchainRejectsActiveWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "toolchain.exe")
+	writer, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	// A valid pin for the empty file isolates the Windows sharing check.
+	file, err := openPinnedToolchain(path, fmt.Sprintf("%x", sha256.Sum256(nil)))
+	if err == nil {
+		_ = file.Close()
+		t.Fatal("opened an installer with an active writer")
 	}
 }

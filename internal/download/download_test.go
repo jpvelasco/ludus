@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -49,6 +51,29 @@ func assertAbsent(t *testing.T, paths ...string) {
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			t.Errorf("%s should not exist after a failed download (stat err = %v)", p, err)
 		}
+	}
+}
+
+func TestVerifySHA256(t *testing.T) {
+	const content = "fixture"
+	pin := sum([]byte(content))
+	for _, tt := range []struct {
+		name string
+		src  io.Reader
+		pin  string
+		want string
+	}{
+		{"valid pin", strings.NewReader(content), " " + strings.ToUpper(pin), ""},
+		{"invalid pin", strings.NewReader(content), "invalid", "not 64 hex characters"},
+		{"mismatch", strings.NewReader("other"), pin, "SHA-256 mismatch"},
+		{"read failure", iotest.ErrReader(io.ErrUnexpectedEOF), pin, io.ErrUnexpectedEOF.Error()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := VerifySHA256(tt.src, tt.pin)
+			if (err == nil) != (tt.want == "") || (err != nil && !strings.Contains(err.Error(), tt.want)) {
+				t.Fatalf("VerifySHA256() error = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }
 

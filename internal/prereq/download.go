@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"time"
 
@@ -43,11 +44,9 @@ func openPinnedToolchain(path, pin string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := download.VerifySHA256(file, pin); err != nil {
-		_ = file.Close()
-		return nil, err
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
+	// Read to EOF independently of the file offset retained for extraction.
+	content := io.NewSectionReader(file, 0, math.MaxInt64)
+	if err := download.VerifySHA256(content, pin); err != nil {
 		_ = file.Close()
 		return nil, err
 	}
