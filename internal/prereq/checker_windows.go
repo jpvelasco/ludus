@@ -290,11 +290,13 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 	}
 
 	installerPath := filepath.Join(os.TempDir(), fmt.Sprintf("ludus-toolchain-%s.exe", spec.SDKVersion))
-	if result := ensureToolchainInstaller(installerPath, spec); result.Name != "" {
-		return result
+	installer, err := openToolchain(installerPath, spec.InstallerURL, spec.InstallerSHA256)
+	if err != nil {
+		return CheckResult{Name: "Toolchain", Passed: false, Message: fmt.Sprintf("failed to download or verify toolchain installer: %v", err)}
 	}
 
 	if err := verifyToolchainInstaller(installerPath, spec.SignerIdentity); err != nil {
+		_ = installer.Close()
 		removeErr := os.Remove(installerPath)
 		if removeErr != nil && !os.IsNotExist(removeErr) {
 			err = fmt.Errorf("%w; failed to remove rejected installer: %v", err, removeErr)
@@ -308,6 +310,7 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 		}
 	}
 
+	defer installer.Close()
 	fmt.Println("Launching toolchain installer (UAC prompt required)...")
 	cmd := toolchainPowerShellCommand(installerPath, "Start-Process -FilePath $env:LUDUS_TOOLCHAIN_INSTALLER_PATH -Verb RunAs -Wait")
 	if err := cmd.Run(); err != nil {
@@ -327,25 +330,19 @@ func (c *Checker) fixCrossCompileToolchain(tc toolchain.CheckResult) CheckResult
 	}
 }
 
-// ensureToolchainInstaller downloads the toolchain installer if not already present.
-func ensureToolchainInstaller(installerPath string, spec *toolchain.ToolchainSpec) CheckResult {
-	if _, err := os.Stat(installerPath); os.IsNotExist(err) {
-		fmt.Printf("Downloading cross-compile toolchain (%s)...\n", spec.DirPrefix)
-		fmt.Printf("  URL: %s\n", spec.InstallerURL)
-		fmt.Println("  This is a large download (400-600 MB), please be patient.")
-
-		if err := downloadFile(installerPath, spec.InstallerURL, spec.InstallerSHA256); err != nil {
-			return CheckResult{
-				Name:    "Toolchain",
-				Passed:  false,
-				Message: fmt.Sprintf("failed to download toolchain installer: %v", err),
-			}
-		}
-		fmt.Printf("  Downloaded to %s\n", installerPath)
-	} else {
-		fmt.Printf("Using cached toolchain installer: %s\n", installerPath)
+// Keep the verified file read-only and deny replacement through signer
+// verification and the elevated installer's completion.
+func openToolchainReadOnly(path string) (*os.File, error) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
 	}
-	return CheckResult{}
+	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil,
+		syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(handle), path), nil
 }
 
 func toolchainPowerShellCommand(installerPath, script string) *exec.Cmd {

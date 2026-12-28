@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -35,9 +36,8 @@ var client = &http.Client{Transport: &http.Transport{
 }}
 
 // Verified downloads req.URL to req.Dst and renames it into place only when
-// the body hashes to req.SHA256. The body streams to a .partial sibling that
-// is removed on any failure, so an interrupted, tampered, or truncated
-// transfer never leaves a file at the final path. Cancel ctx to abort.
+// the body hashes to req.SHA256. Each transfer owns its temporary file in the
+// destination directory. Cancel ctx to abort the transfer.
 func Verified(ctx context.Context, req Request) error {
 	want, err := normalizeSHA256(req.SHA256)
 	if err != nil {
@@ -58,34 +58,41 @@ func Verified(ctx context.Context, req Request) error {
 		return fmt.Errorf("downloading %s: HTTP %s", req.URL, resp.Status)
 	}
 
-	partial := req.Dst + ".partial"
-	if err := writeVerified(partial, resp, want, req.Progress); err != nil {
-		_ = os.Remove(partial)
+	partial, err := os.CreateTemp(filepath.Dir(req.Dst), ".ludus-download-*.partial")
+	if err != nil {
 		return fmt.Errorf("downloading %s: %w", req.URL, err)
 	}
-	if err := os.Rename(partial, req.Dst); err != nil {
-		_ = os.Remove(partial)
+	defer os.Remove(partial.Name())
+	var dst io.Writer = partial
+	if req.Progress != nil {
+		dst = io.MultiWriter(partial, &progressWriter{out: req.Progress, total: resp.ContentLength})
+	}
+	copyErr := checkSHA256(io.TeeReader(resp.Body, dst), want)
+	if err := errors.Join(copyErr, partial.Close(), ctx.Err()); err != nil {
+		return fmt.Errorf("downloading %s: %w", req.URL, err)
+	}
+	if err := os.Rename(partial.Name(), req.Dst); err != nil {
 		return fmt.Errorf("downloading %s: %w", req.URL, err)
 	}
 	return nil
 }
 
-func writeVerified(partial string, resp *http.Response, want string, progress io.Writer) error {
-	out, err := os.Create(partial)
+// VerifySHA256 reads the entire stream and checks it against a required pin.
+func VerifySHA256(src io.Reader, pin string) error {
+	want, err := normalizeSHA256(pin)
 	if err != nil {
 		return err
 	}
+	return checkSHA256(src, want)
+}
+
+func checkSHA256(src io.Reader, want string) error {
 	hash := sha256.New()
-	sinks := []io.Writer{out, hash}
-	if progress != nil {
-		sinks = append(sinks, &progressWriter{out: progress, total: resp.ContentLength})
-	}
-	_, copyErr := io.Copy(io.MultiWriter(sinks...), resp.Body)
-	if err := errors.Join(copyErr, out.Close()); err != nil {
+	if _, err := io.Copy(hash, src); err != nil {
 		return err
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); got != want {
-		return fmt.Errorf("SHA-256 mismatch: got %s, want %s; the file was discarded, so retry and report it if it persists", got, want)
+		return fmt.Errorf("SHA-256 mismatch: got %s, want %s", got, want)
 	}
 	return nil
 }

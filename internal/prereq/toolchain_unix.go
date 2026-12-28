@@ -33,11 +33,16 @@ func installUnixCrossCompileToolchain(engineSourcePath string, tc toolchain.Chec
 	if err := clearWindowsHostedToolchain(target); err != nil {
 		return toolchainFailure("%v", err)
 	}
-	archivePath, err := ensureToolchainArchive(spec)
+	archivePath, err := cachedArchivePath(spec)
 	if err != nil {
 		return toolchainFailure("failed to download toolchain archive: %v", err)
 	}
-	return extractUnixToolchain(target, spec, archivePath)
+	archive, err := openToolchain(archivePath, spec.LinuxArchiveURL, spec.LinuxArchiveSHA256)
+	if err != nil {
+		return toolchainFailure("failed to download or verify toolchain archive: %v", err)
+	}
+	defer archive.Close()
+	return extractUnixToolchain(target, spec, archive)
 }
 
 // clearWindowsHostedToolchain removes the directory an earlier ludus release
@@ -84,32 +89,16 @@ func cachedArchivePath(spec *toolchain.ToolchainSpec) (string, error) {
 	return filepath.Join(dir, fmt.Sprintf("toolchain-%s.tar.gz", spec.SDKVersion)), nil
 }
 
-func ensureToolchainArchive(spec *toolchain.ToolchainSpec) (string, error) {
-	archivePath, err := cachedArchivePath(spec)
-	if err != nil {
-		return "", err
-	}
-	// Reuse only a regular file; a link or anything else is replaced by the
-	// download below (the rename swaps the entry, it never follows it).
-	if info, err := os.Lstat(archivePath); err == nil && info.Mode().IsRegular() {
-		fmt.Printf("Using cached toolchain archive: %s\n", archivePath)
-		return archivePath, nil
-	}
-	fmt.Printf("Downloading Linux toolchain (%s)...\n", spec.DirPrefix)
-	fmt.Printf("  URL: %s\n", spec.LinuxArchiveURL)
-	fmt.Println("  This is a large download (about 1.5 GB), please be patient.")
-	if err := downloadFile(archivePath, spec.LinuxArchiveURL, spec.LinuxArchiveSHA256); err != nil {
-		return "", err
-	}
-	fmt.Printf("  Downloaded to %s\n", archivePath)
-	return archivePath, nil
+func openToolchainReadOnly(path string) (*os.File, error) {
+	return os.Open(path)
 }
 
 // extractUnixToolchain extracts the archive into a staging directory beside
 // target and renames it into place, so a failed or unexpected extraction never
 // leaves a partial tree in Linux_x64. The archive is removed after a
 // successful install and kept otherwise so a retry can reuse it.
-func extractUnixToolchain(target string, spec *toolchain.ToolchainSpec, archivePath string) CheckResult {
+func extractUnixToolchain(target string, spec *toolchain.ToolchainSpec, archive *os.File) CheckResult {
+	archivePath := archive.Name()
 	sdkDir := filepath.Dir(target)
 	if err := os.MkdirAll(sdkDir, 0755); err != nil {
 		return toolchainFailure("failed to create toolchain directory: %v", err)
@@ -121,7 +110,7 @@ func extractUnixToolchain(target string, spec *toolchain.ToolchainSpec, archiveP
 	defer os.RemoveAll(staging)
 
 	fmt.Printf("Extracting toolchain into %s...\n", target)
-	if err := extractTarGz(archivePath, staging); err != nil {
+	if err := extractTarGz(archive, staging); err != nil {
 		return toolchainFailure("failed to extract toolchain archive: %v; delete %s and re-run 'ludus init --fix' to download it again", err, archivePath)
 	}
 	if err := promoteExtractedToolchain(staging, target, spec.DirPrefix); err != nil {

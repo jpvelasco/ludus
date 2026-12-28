@@ -3,6 +3,7 @@
 package prereq
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -128,17 +129,11 @@ func TestPlatformChecks_SDK26100PatchBranches(t *testing.T) {
 }
 
 func TestFixCrossCompileToolchain_UsesCachedInstaller(t *testing.T) {
-	root := testsupport.FakeEngineTree(t, testsupport.WithVersion("5.6"))
-	spec := toolchain.LookupToolchain("5.6")
-	installer := filepath.Join(os.TempDir(), fmt.Sprintf("ludus-toolchain-%s.exe", spec.SDKVersion))
-	if err := os.WriteFile(installer, []byte("installer"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Remove(installer) })
-	t.Setenv("LINUX_MULTIARCH_ROOT", "")
+	const sdkVersion = "v26-test-cached"
+	cachedInstallerFixture(t, sdkVersion)
 	sacBatchFake(t, `{"Status":"Valid","Subject":"CN=Epic Games Inc., O=Epic Games Inc."}`, 0)
 
-	res := (&Checker{EngineSourcePath: root, Fix: true}).checkToolchain()
+	res := (&Checker{}).fixCrossCompileToolchain(toolchainInstallerCheckResult(sdkVersion))
 	if !res.Passed || !res.Warning || !strings.Contains(res.Message, "toolchain installer completed") {
 		t.Fatalf("checkToolchain() with --fix = %+v", res)
 	}
@@ -168,14 +163,13 @@ func TestFixCrossCompileToolchain_RejectsInvalidInstaller(t *testing.T) {
 
 func TestFixCrossCompileToolchain_ReportsRemovalFailure(t *testing.T) {
 	const sdkVersion = "v26-test-removal-failure"
-	installer := filepath.Join(os.TempDir(), "ludus-toolchain-"+sdkVersion+".exe")
-	if err := os.MkdirAll(installer, 0o755); err != nil {
+	installer := cachedInstallerFixture(t, sdkVersion)
+	// A separate reader allows signature verification but prevents removal.
+	reader, err := os.Open(installer)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(installer, "marker"), []byte("keep directory non-empty"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(installer) })
+	defer reader.Close()
 	sacBatchFake(t, `{"Status":"Valid","Subject":"CN=Unexpected Publisher, O=Unexpected Publisher"}`, 0)
 
 	result := (&Checker{}).fixCrossCompileToolchain(toolchainInstallerCheckResult(sdkVersion))
@@ -183,17 +177,13 @@ func TestFixCrossCompileToolchain_ReportsRemovalFailure(t *testing.T) {
 		t.Fatalf("fixCrossCompileToolchain() = %+v, want verification and removal failure", result)
 	}
 	if _, err := os.Stat(installer); err != nil {
-		t.Fatalf("installer directory was unexpectedly removed: %v", err)
+		t.Fatalf("held installer was unexpectedly removed: %v", err)
 	}
 }
 
 func assertRejectedToolchainInstaller(t *testing.T, sdkVersion, output string, exitCode int) {
 	t.Helper()
-	installer := filepath.Join(os.TempDir(), "ludus-toolchain-"+sdkVersion+".exe")
-	if err := os.WriteFile(installer, []byte("installer"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Remove(installer) })
+	installer := cachedInstallerFixture(t, sdkVersion)
 	sacBatchFake(t, output, exitCode)
 
 	result := (&Checker{}).fixCrossCompileToolchain(toolchainInstallerCheckResult(sdkVersion))
@@ -209,13 +199,28 @@ func assertRejectedToolchainInstaller(t *testing.T, sdkVersion, output string, e
 	}
 }
 
+const installerFixture = "installer"
+
+func cachedInstallerFixture(t *testing.T, sdkVersion string) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TMP", dir)
+	t.Setenv("TEMP", dir)
+	path := filepath.Join(dir, "ludus-toolchain-"+sdkVersion+".exe")
+	if err := os.WriteFile(path, []byte(installerFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func toolchainInstallerCheckResult(sdkVersion string) toolchain.CheckResult {
 	return toolchain.CheckResult{
 		Required: &toolchain.ToolchainSpec{
-			SDKVersion:     sdkVersion,
-			DirPrefix:      "v26_clang-20",
-			InstallerURL:   "https://example.invalid/toolchain.exe",
-			SignerIdentity: "Epic Games Inc.",
+			SDKVersion:      sdkVersion,
+			DirPrefix:       "v26_clang-20",
+			InstallerURL:    "https://example.invalid/toolchain.exe",
+			InstallerSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(installerFixture))),
+			SignerIdentity:  "Epic Games Inc.",
 		},
 	}
 }

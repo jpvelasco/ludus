@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -31,7 +33,16 @@ func serve(t *testing.T, h http.HandlerFunc) string {
 
 func assertNoFiles(t *testing.T, dst string) {
 	t.Helper()
-	assertAbsent(t, dst, dst+".partial")
+	assertAbsent(t, dst)
+	assertNoPartials(t, dst)
+}
+
+func assertNoPartials(t *testing.T, dst string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(dst), "*.partial"))
+	if err != nil || len(matches) != 0 {
+		t.Errorf("temporary files after download: %v, %v", matches, err)
+	}
 }
 
 func assertAbsent(t *testing.T, paths ...string) {
@@ -40,6 +51,29 @@ func assertAbsent(t *testing.T, paths ...string) {
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			t.Errorf("%s should not exist after a failed download (stat err = %v)", p, err)
 		}
+	}
+}
+
+func TestVerifySHA256(t *testing.T) {
+	const content = "fixture"
+	pin := sum([]byte(content))
+	for _, tt := range []struct {
+		name string
+		src  io.Reader
+		pin  string
+		want string
+	}{
+		{"valid pin", strings.NewReader(content), " " + strings.ToUpper(pin), ""},
+		{"invalid pin", strings.NewReader(content), "invalid", "not 64 hex characters"},
+		{"mismatch", strings.NewReader("other"), pin, "SHA-256 mismatch"},
+		{"read failure", iotest.ErrReader(io.ErrUnexpectedEOF), pin, io.ErrUnexpectedEOF.Error()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := VerifySHA256(tt.src, tt.pin)
+			if (err == nil) != (tt.want == "") || (err != nil && !strings.Contains(err.Error(), tt.want)) {
+				t.Fatalf("VerifySHA256() error = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }
 
@@ -61,9 +95,7 @@ func TestVerifiedSuccess(t *testing.T) {
 	if err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("destination content wrong (err = %v)", err)
 	}
-	if _, err := os.Stat(dst + ".partial"); !os.IsNotExist(err) {
-		t.Errorf("leftover .partial after success (err = %v)", err)
-	}
+	assertNoPartials(t, dst)
 	if !strings.Contains(progress.String(), "100%") {
 		t.Errorf("progress output = %q, want a 100%% line", progress.String())
 	}
@@ -184,7 +216,7 @@ func TestVerifiedFailureModes(t *testing.T) {
 				t.Fatalf("error = %v, want it to contain %q", err, tt.want)
 			}
 			if tt.occupied {
-				assertAbsent(t, dst+".partial")
+				assertNoPartials(t, dst)
 				return
 			}
 			assertNoFiles(t, dst)

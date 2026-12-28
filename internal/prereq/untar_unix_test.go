@@ -67,20 +67,18 @@ func buildArchive(t *testing.T, entries []tarEntry) []byte {
 }
 
 func TestExtractTarGz_ReadErrors(t *testing.T) {
-	junk := gzipBytes(t, bytes.Repeat([]byte{0x01}, 1024))
 	tests := []struct {
 		name    string
-		archive func(dir string) string
-		dst     func(dir string) string
+		archive []byte
+		dst     string
 	}{
-		{"missing archive", func(dir string) string { return filepath.Join(dir, "none.tar.gz") }, func(dir string) string { return dir }},
-		{"missing destination", func(dir string) string { return writeArchive(t, dir, buildArchive(t, linuxToolchainEntries(""))) }, func(dir string) string { return filepath.Join(dir, "none") }},
-		{"gzip without tar content", func(dir string) string { return writeArchive(t, dir, junk) }, func(dir string) string { return dir }},
+		{"empty input", nil, "."},
+		{"missing destination", buildArchive(t, linuxToolchainEntries("")), "none"},
+		{"gzip without tar content", gzipBytes(t, bytes.Repeat([]byte{0x01}, 1024)), "."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := extractTarGz(tt.archive(dir), tt.dst(dir)); err == nil {
+			if err := extractTarGz(bytes.NewReader(tt.archive), filepath.Join(t.TempDir(), tt.dst)); err == nil {
 				t.Error("extractTarGz() = nil, want an error")
 			}
 		})
@@ -100,15 +98,6 @@ func gzipBytes(t *testing.T, raw []byte) []byte {
 	return buf.Bytes()
 }
 
-func writeArchive(t *testing.T, dir string, data []byte) string {
-	t.Helper()
-	path := filepath.Join(dir, "a.tar.gz")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func TestExtractTarGz_RejectsUnsafeEntries(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -124,10 +113,7 @@ func TestExtractTarGz_RejectsUnsafeEntries(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			archive := filepath.Join(dir, "a.tar.gz")
-			if err := os.WriteFile(archive, buildArchive(t, tt.entries), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			archive := bytes.NewReader(buildArchive(t, tt.entries))
 			dst := filepath.Join(dir, "dst")
 			if err := os.Mkdir(dst, 0o755); err != nil {
 				t.Fatal(err)
@@ -172,10 +158,7 @@ func TestExtractTarGz_BlocksWriteThroughPlantedSymlink(t *testing.T) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
-			archive := filepath.Join(dir, "a.tar.gz")
-			if err := os.WriteFile(archive, buildArchive(t, []tarEntry{{name: tt.entry, body: "x"}}), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			archive := bytes.NewReader(buildArchive(t, []tarEntry{{name: tt.entry, body: "x"}}))
 
 			if err := extractTarGz(archive, dst); err == nil {
 				t.Fatal("extractTarGz() = nil, want an error for a write through an escaping symlink")
