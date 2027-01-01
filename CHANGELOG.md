@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] - 2027-01-01
+
+**Patch release.** Ludus verifies cached toolchains before reuse and isolates concurrent downloads.
+
+### Fixed
+
+- **Toolchain cache.** On Linux, macOS, and Windows, Ludus checks a cached SDK against its pinned SHA-256 before extracting or running it. A valid cache still works offline. Windows also verifies the installer’s Authenticode signature (#932).
+- **Concurrent downloads.** Each transfer verifies its own temporary file before moving it into place. Cancelling one download leaves other transfers and any previously verified destination intact. Downloaded files are owner-only on Unix (#932).
+
+### Other
+
+- **CI.** Updated the CodeQL and Codecov actions (#929, #933).
+
 ## [0.14.0] - 2026-12-18
 
 **Feature release.** Ludus adds Unreal Engine 5.9 support for dedicated server builds.
@@ -890,7 +903,8 @@ Initial public release.
 [0.1.4]: https://github.com/jpvelasco/ludus/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jpvelasco/ludus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.1.2
-[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/jpvelasco/ludus/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.14.1
 [0.14.0]: https://github.com/jpvelasco/ludus/releases/tag/v0.14.0
 [0.13.2]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.2
 [0.13.1]: https://github.com/jpvelasco/ludus/releases/tag/v0.13.1
